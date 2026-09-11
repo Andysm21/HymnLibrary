@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مكتبة الترانيم — Mockup</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f5f6fa;--card:#fff;--ink:#0f172a;--mute:#64748b;--line:#e5e7eb;--accent:#1e2a4a;--accent2:#d4a73c;--ok:#16a34a;--r:16px;--sh:0 1px 2px #0f172a0d,0 8px 24px #0f172a0f}
+*{box-sizing:border-box}
+body{margin:0;font-family:Cairo,system-ui,sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+header{position:sticky;top:0;z-index:10;background:linear-gradient(135deg,#0f172a,#1e2a4a 60%,#2b3a66);color:#fff;padding:14px 28px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;box-shadow:0 4px 20px #0f172a40}
+header h1{margin:0;font-size:22px;font-weight:700;letter-spacing:.3px}
+header h1 span{color:var(--accent2)}
+nav{display:flex;gap:4px;margin-inline-start:auto;background:#ffffff14;padding:4px;border-radius:12px;flex-wrap:wrap}
+nav button{background:transparent;border:0;color:#cbd5e1;padding:8px 16px;border-radius:9px;cursor:pointer;font:inherit;font-weight:600;transition:.2s}
+nav button:hover{color:#fff}
+nav button.on{background:var(--accent2);color:#1e2a4a}
+.hero{background:linear-gradient(135deg,#1e2a4a,#2b3a66);color:#fff;border-radius:24px;padding:36px 28px;margin-bottom:22px;position:relative;overflow:hidden}
+.hero:after{content:"✝";position:absolute;inset-inline-end:30px;top:-20px;font-size:180px;opacity:.06}
+.hero h2{margin:0 0 4px;font-size:28px}.hero p{margin:0 0 18px;color:#cbd5e1}
+.hero input,.hero select{border:0;padding:14px 16px;font-size:16px;box-shadow:0 6px 20px #0003}
+main{max-width:1160px;margin:auto;padding:28px 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;box-shadow:var(--sh)}
+input,select{font:inherit;padding:11px 14px;border:1px solid var(--line);border-radius:12px;width:100%;background:#fff;transition:.2s;outline:0}
+input:focus,select:focus{border-color:var(--accent2);box-shadow:0 0 0 4px #d4a73c33}
+.btn{background:var(--accent);color:#fff;border:0;padding:11px 20px;border-radius:12px;cursor:pointer;font:inherit;font-weight:600;transition:.2s;box-shadow:0 4px 12px #1e2a4a33}
+.btn:hover{transform:translateY(-1px);box-shadow:0 8px 18px #1e2a4a44}
+.btn.ghost{background:#fff;color:var(--accent);border:1px solid var(--line);box-shadow:none}
+.btn.ghost:hover{border-color:var(--accent2)}
+.btn.sm{padding:5px 12px;font-size:13px;border-radius:9px}
+.tag{display:inline-block;background:#eef2ff;color:#3730a3;border-radius:999px;padding:4px 12px;font-size:13px;font-weight:600;margin:3px;cursor:pointer;transition:.15s;border:1px solid transparent}
+.tag:hover{border-color:#c7d2fe}
+.tag.on{background:var(--accent2);color:#1e2a4a}
+.key{background:linear-gradient(135deg,var(--accent2),#e8c46a);color:#1e2a4a;border-radius:8px;padding:2px 10px;font-size:13px;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px}
+.hymn{cursor:pointer;transition:.2s;padding:0;overflow:hidden}
+.hymn:before{content:"🎼";display:flex;align-items:center;justify-content:center;height:110px;font-size:44px;background:linear-gradient(135deg,#eef2ff,#fdf6e3)}
+.hymn>*{margin-inline:18px}.hymn h3{margin-top:14px}.hymn>div:last-child{margin-bottom:16px}
+.hymn:hover{transform:translateY(-4px);box-shadow:0 14px 34px #0f172a1f;border-color:#d4a73c88}
+.hymn h3{margin-bottom:8px;font-size:18px}
+.meta{color:var(--mute);font-size:13px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.hint{background:#fffbeb;border:1px solid #fde68a;border-inline-start:4px solid var(--accent2);border-radius:12px;padding:12px 14px;margin-top:10px;font-size:14px}
+.page{width:140px;height:190px;background:#fff repeating-linear-gradient(transparent 0 16px,#e5e7eb 16px 17px);background-clip:content-box;border:1px solid var(--line);border-radius:10px;display:flex;align-items:end;justify-content:center;font-size:12px;color:var(--mute);padding:10px;box-shadow:var(--sh);cursor:zoom-in;transition:.2s}
+.page:hover{transform:scale(1.04)}
+h2,h3{color:var(--ink)}
+.badge{background:#fee2e2;color:#b91c1c;border-radius:999px;padding:1px 9px;font-size:12px}
+table td,table th{font-size:14px}th{color:var(--mute);font-weight:600}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:30px;text-align:center;color:var(--mute)}
+table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid var(--line);text-align:start}
+.view{display:none}.view.on{display:block}
+label{font-weight:600;display:block;margin:12px 0 4px}
+</style>
+</head>
+<body>
+<header>
+  <h1>✝ مكتبة <span>الترانيم</span></h1>
+  <nav>
+    <button data-v="lib" class="on">المكتبة</button>
+    <button data-v="upload">رفع ترنيمة</button>
+    <button data-v="admin">لوحة المشرف</button>
+  </nav>
+</header>
+<main>
+
+<!-- LIBRARY -->
+<section id="lib" class="view on">
+  <div class="hero">
+    <h2>ابحث عن ترنيمة</h2>
+    <p>Search hymns by name, key, or tag · 300+ hymns</p>
+    <div class="row">
+      <input id="q" placeholder="🔍 ابحث باسم الترنيمة... / Search..." style="flex:3">
+      <select id="kf" style="flex:1"><option value="">كل المقامات (Key)</option></select>
+    </div>
+  </div>
+  <div id="tagbar" style="margin-bottom:14px"></div>
+  <div id="list" class="grid"></div>
+</section>
+
+<!-- DETAIL -->
+<section id="detail" class="view"></section>
+
+<!-- UPLOAD -->
+<section id="upload" class="view">
+  <div class="card" style="max-width:640px;margin:auto">
+    <h2 style="margin-top:0">رفع ترنيمة جديدة</h2>
+    <label>اسم الترنيمة</label>
+    <input id="uName" placeholder="مثال: يا مريم البكر">
+    <div id="nameHint"></div>
+    <label>المقام (Key)</label>
+    <select id="uKey"></select>
+    <label>الوسوم (Tags)</label>
+    <input id="uTag" placeholder="اكتب وسم واضغط Enter">
+    <div id="tagHint"></div>
+    <div id="uTags" style="margin-top:6px"></div>
+    <label>الأوراق / Pages</label>
+    <div class="row">
+      <button class="btn" style="flex:1;font-size:18px;padding:18px">📷 صوّر الورقة<br><small>Take photo</small></button>
+      <button class="btn ghost" style="flex:1;font-size:18px;padding:18px">🖼 من الجهاز<br><small>Choose file</small></button>
+    </div>
+    <p class="meta">✨ Auto-crop + enhance · pages can be reordered by dragging</p>
+    <label>ملاحظات (اختياري)</label>
+    <input placeholder="مثال: نسخة بالكابو على 2">
+    <div style="margin-top:16px"><button class="btn" onclick="alert('✅ تم النشر فوراً / Published!')">رفع</button></div>
+  </div>
+</section>
+
+<!-- ADMIN -->
+<section id="admin" class="view">
+  <div class="grid" style="grid-template-columns:1fr 1fr">
+    <div class="card">
+      <h3 style="margin-top:0">🕒 Recent uploads / آخر الرفع</h3>
+      <table>
+        <tr><th>الترنيمة</th><th>رفعها</th><th></th></tr>
+        <tr><td>افرحي يا مريم</td><td>مينا</td><td><button class="btn sm ghost">✏ Edit</button> <button class="btn sm ghost">🗑</button></td></tr>
+        <tr><td>Holy God</td><td>مارك</td><td><button class="btn sm ghost">✏ Edit</button> <button class="btn sm ghost">🗑</button></td></tr>
+        <tr><td>يا ربي يسوع (نسخة؟)</td><td>ماريا</td><td><button class="btn sm">دمج كنسخة</button></td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">🏷 إدارة الوسوم</h3>
+      <div class="row"><input placeholder="وسم جديد" style="flex:1"><button class="btn">إضافة</button></div>
+      <p class="meta">وسوم مقترحة من المستخدمين:</p>
+      <div><span class="tag">عدرا</span> → دمج في <span class="tag on">العذراء</span> <button class="btn sm">دمج</button></div>
+      <div style="margin-top:6px"><span class="tag">صوم</span> <button class="btn sm">اعتماد</button> <button class="btn sm ghost">حذف</button></div>
+      <p class="meta">كل الوسوم:</p><div id="allTags"></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">❓ مقام غير معروف / Unknown key <span class="badge">2</span></h3>
+      <table>
+        <tr><td>قدوس الله — نسخة 1</td><td><select style="width:auto"><option>اختر…</option><option>C</option><option>D</option><option>G</option><option>Am</option></select></td><td><button class="btn sm">حفظ</button></td></tr>
+        <tr><td>Amazing Grace — v2</td><td><select style="width:auto"><option>اختر…</option><option>C</option><option>D</option><option>G</option><option>Am</option></select></td><td><button class="btn sm">حفظ</button></td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">🔀 أسماء متشابهة</h3>
+      <p class="meta">النظام اكتشف ترانيم قد تكون نفس الترنيمة:</p>
+      <div>«يا ربي يسوع» ≈ «يارب يسوع» <button class="btn sm">دمج</button> <button class="btn sm ghost">مختلفتان</button></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">📊 إحصائيات</h3>
+      <p>142 ترنيمة · 318 ورقة · 27 وسم · 12 رفع هذا الشهر</p>
+      <button class="btn ghost sm">⬇ تصدير نسخة احتياطية</button>
+    </div>
+  </div>
+</section>
+</main>
+
+<script>
+const KEYS=["C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B","Am","Dm","Em","Gm"];
+const TAGS=["حركة","محبة","العذراء","تسبيح","قيامة","ميلاد","صليب","توبة","شكر","أطفال"];
+const HYMNS=[
+ {n:"يا مريم البكر",tags:["العذراء","تسبيح"],v:[{k:"G",p:2,by:"مينا"},{k:"A",p:1,by:"ماريا"}]},
+ {n:"المسيح قام",tags:["قيامة","حركة"],v:[{k:"D",p:1,by:"مارك"}]},
+ {n:"أحبك يا رب",tags:["محبة"],v:[{k:"C",p:3,by:"ماريا"}]},
+ {n:"يا ربي يسوع",tags:["توبة","صليب"],v:[{k:"Em",p:2,by:"جورج"},{k:"Am",p:2,by:"مينا"},{k:"Dm",p:1,by:"بيشوي"}]},
+ {n:"ليلة الميلاد",tags:["ميلاد","أطفال","حركة"],v:[{k:"F",p:1,by:"مارك"}]},
+ {n:"Amazing Grace",tags:["تسبيح","شكر"],v:[{k:"G",p:1,by:"Mark"}]},
+ {n:"نشكرك يا رب",tags:["شكر","تسبيح"],v:[{k:"G",p:2,by:"جورج"}]},
+];
+const $=s=>document.querySelector(s);
+const norm=s=>s.replace(/[أإآا]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/[ً-ْ\s]/g,"");
+function sim(a,b){a=norm(a);b=norm(b);if(!a||!b)return 0;const m=[...Array(a.length+1)].map((_,i)=>[i]);for(let j=1;j<=b.length;j++)m[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)m[i][j]=Math.min(m[i-1][j]+1,m[i][j-1]+1,m[i-1][j-1]+(a[i-1]!=b[j-1]));return 1-m[a.length][b.length]/Math.max(a.length,b.length)}
+let selTags=new Set();
+function show(v){document.querySelectorAll(".view").forEach(e=>e.classList.toggle("on",e.id==v));document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v==v))}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.v));
+$("#uKey").innerHTML=`<option value="?">❓ غير معروف / Unknown</option>`;
+KEYS.forEach(k=>{$("#kf").innerHTML+=`<option>${k}</option>`;$("#uKey").innerHTML+=`<option>${k}</option>`});
+$("#tagbar").innerHTML=TAGS.map(t=>`<span class="tag" data-t="${t}">${t}</span>`).join("");
+$("#allTags").innerHTML=TAGS.map(t=>`<span class="tag">${t} ✕</span>`).join("");
+$("#tagbar").onclick=e=>{const t=e.target.dataset.t;if(!t)return;selTags.has(t)?selTags.delete(t):selTags.add(t);e.target.classList.toggle("on");render()};
+function render(){
+ const q=$("#q").value,k=$("#kf").value;
+ const r=HYMNS.filter(h=>(!q||norm(h.n).includes(norm(q))||sim(h.n,q)>.6)&&(!k||h.v.some(v=>v.k==k))&&[...selTags].every(t=>h.tags.includes(t)));
+ $("#list").innerHTML=r.map((h,i)=>`<div class="card hymn" onclick="detail(${HYMNS.indexOf(h)})"><h3>${h.n}</h3>
+ <div class="row">${h.v.map(v=>`<span class="key">${v.k}</span>`).join("")}<span class="meta">${h.v.length} نسخة</span></div>
+ <div style="margin-top:8px">${h.tags.map(t=>`<span class="tag">${t}</span>`).join("")}</div></div>`).join("")||`<p class="meta">لا توجد نتائج</p>`;
+}
+function detail(i){const h=HYMNS[i];$("#detail").innerHTML=`<button class="btn ghost sm" onclick="show('lib')">→ رجوع</button>
+ <h2>${h.n}</h2><div>${h.tags.map(t=>`<span class="tag">${t}</span>`).join("")}</div>
+ ${h.v.map((v,j)=>`<div class="card" style="margin-top:14px"><div class="row"><b>النسخة ${j+1}</b><span class="key">${v.k=="?"?"❓":v.k}</span><span class="meta">رفعها ${v.by}</span>
+ <span style="margin-inline-start:auto"></span><button class="btn sm ghost">⛶ عرض كامل</button><button class="btn sm ghost">⬇ PDF</button></div>
+ <div class="row" style="margin-top:10px">${Array.from({length:v.p},(_,x)=>`<div class="page">ورقة ${x+1}</div>`).join("")}</div></div>`).join("")}
+ <button class="btn" style="margin-top:14px" onclick="show('upload');$('#uName').value='${h.n}';$('#uName').oninput()">+ إضافة نسخة جديدة</button>`;show("detail")}
+$("#q").oninput=render;$("#kf").onchange=render;
+$("#uName").oninput=()=>{const v=$("#uName").value;const m=HYMNS.map(h=>[h,sim(h.n,v)]).filter(x=>x[1]>.6).sort((a,b)=>b[1]-a[1]);
+ $("#nameHint").innerHTML=m.length?`<div class="hint">⚠ توجد ترنيمة مشابهة: <b>${m[0][0].n}</b> (${m[0][0].v.length} نسخة)<br>
+ <label style="font-weight:400"><input type="radio" name="nm" checked style="width:auto"> إضافة كنسخة جديدة لها</label>
+ <label style="font-weight:400"><input type="radio" name="nm" style="width:auto"> لا، ترنيمة مختلفة</label></div>`:""};
+let uTags=[];
+$("#uTag").oninput=()=>{const v=$("#uTag").value.trim();if(!v){$("#tagHint").innerHTML="";return}
+ const m=TAGS.filter(t=>norm(t).includes(norm(v))||sim(t,v)>.5);
+ $("#tagHint").innerHTML=m.length?`<div class="hint">هل تقصد: ${m.map(t=>`<span class="tag" onclick="addTag('${t}')">${t}</span>`).join("")}</div>`
+ :`<div class="hint">وسم جديد «${v}» — سيُضاف بعد موافقة المشرف. اضغط Enter</div>`};
+$("#uTag").onkeydown=e=>{if(e.key=="Enter")addTag($("#uTag").value.trim())};
+function addTag(t){if(t&&!uTags.includes(t))uTags.push(t);$("#uTag").value="";$("#tagHint").innerHTML="";
+ drawTags()}
+function rmTag(t){uTags=uTags.filter(x=>x!=t);drawTags()}
+function drawTags(){$("#uTags").innerHTML=uTags.map(t=>`<span class="tag on">${t}${TAGS.includes(t)?"":" (جديد)"} <b onclick="rmTag('${t}')" title="حذف">✕</b></span>`).join("")}
+render();
+</script>
+</body>
+</html>

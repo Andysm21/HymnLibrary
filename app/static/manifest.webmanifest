@@ -1,0 +1,11 @@
+{
+	"name": "مكتبة الترانيم",
+	"short_name": "الترانيم",
+	"start_url": "/",
+	"display": "standalone",
+	"dir": "rtl",
+	"lang": "ar",
+	"background_color": "#f5f6fa",
+	"theme_color": "#1e2a4a",
+	"icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

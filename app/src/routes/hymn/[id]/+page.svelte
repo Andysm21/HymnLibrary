@@ -1,0 +1,178 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
+	import { sb, fileUrl, deleteVersion } from '$lib/supabase';
+	import { auth } from '$lib/auth.svelte';
+	import { KEYS } from '$lib/util';
+
+	type Page = { id: number; path: string; position: number };
+	type Version = { id: number; key: string | null; uploader: string | null; notes: string | null; created_at: string; pages: Page[] };
+	type Hymn = { id: number; name: string; versions: Version[]; hymn_tags: { tags: { id: number; name: string; approved: boolean } }[] };
+
+	let hymn = $state<Hymn | null>(null);
+	let err = $state('');
+	let viewer = $state<{ pages: Page[]; i: number } | null>(null);
+	let wake: WakeLockSentinel | null = null;
+
+	const id = $derived(Number(page.params.id));
+	$effect(() => {
+		load(id);
+	});
+
+	async function load(id: number) {
+		const { data, error } = await sb
+			.from('hymns')
+			.select('id,name,versions(id,key,uploader,notes,created_at,pages(id,path,position)),hymn_tags(tags(id,name,approved))')
+			.eq('id', id)
+			.single();
+		if (error) return (err = error.message);
+		data.versions.sort((a: Version, b: Version) => a.created_at.localeCompare(b.created_at));
+		data.versions.forEach((v: Version) => v.pages.sort((a, b) => a.position - b.position));
+		hymn = data as unknown as Hymn;
+	}
+
+	const isPdf = (p: Page) => p.path.endsWith('.pdf');
+
+	async function open(pages: Page[], i: number) {
+		viewer = { pages: pages.filter((p) => !isPdf(p)), i };
+		try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+	}
+	function close() {
+		viewer = null;
+		wake?.release();
+	}
+	function step(d: number) {
+		if (viewer) viewer.i = Math.max(0, Math.min(viewer.pages.length - 1, viewer.i + d));
+	}
+	let touchX = 0;
+
+	// Admin actions
+	async function rename() {
+		const name = prompt('الاسم الجديد', hymn!.name);
+		if (name?.trim()) { await sb.from('hymns').update({ name: name.trim() }).eq('id', id); load(id); }
+	}
+	async function setKey(v: Version, key: string) {
+		await sb.from('versions').update({ key: key || null }).eq('id', v.id);
+		v.key = key || null;
+	}
+	async function delVersion(v: Version) {
+		if (!confirm('حذف هذه النسخة نهائياً؟')) return;
+		await deleteVersion(v.id);
+		load(id);
+	}
+	async function delHymn() {
+		if (!confirm('حذف الترنيمة وكل نسخها نهائياً؟')) return;
+		for (const v of hymn!.versions) await deleteVersion(v.id);
+		await sb.from('hymns').delete().eq('id', id);
+		goto('/');
+	}
+	async function removeTag(tagId: number) {
+		await sb.from('hymn_tags').delete().eq('hymn_id', id).eq('tag_id', tagId);
+		load(id);
+	}
+</script>
+
+<svelte:window
+	onkeydown={(e) => {
+		if (!viewer) return;
+		if (e.key === 'Escape') close();
+		// RTL: left arrow = next page
+		if (e.key === 'ArrowLeft') step(1);
+		if (e.key === 'ArrowRight') step(-1);
+	}}
+/>
+
+<a class="btn ghost sm" href="/">→ رجوع</a>
+
+{#if err}
+	<p class="error">{err}</p>
+{:else if hymn}
+	<div class="row" style="margin:16px 0 4px">
+		<h1 style="margin:0">{hymn.name}</h1>
+		{#if auth.admin}
+			<button class="btn ghost sm" onclick={rename}>✏ تعديل الاسم</button>
+			<button class="btn danger sm" onclick={delHymn}>🗑 حذف الترنيمة</button>
+		{/if}
+	</div>
+	<div>
+		{#each hymn.hymn_tags as { tags: t }}
+			<span class="tag" class:pending={!t.approved}>
+				{t.name}
+				{#if auth.admin}<span class="x" role="button" tabindex="0" onclick={() => removeTag(t.id)} onkeydown={() => {}}>✕</span>{/if}
+			</span>
+		{/each}
+	</div>
+
+	{#each hymn.versions as v, n (v.id)}
+		<div class="card" style="margin-top:16px">
+			<div class="row">
+				<b>النسخة {n + 1}</b>
+				{#if auth.admin}
+					<select value={v.key ?? ''} onchange={(e) => setKey(v, e.currentTarget.value)} style="width:auto;padding:4px 8px">
+						<option value="">❓ غير معروف</option>
+						{#each KEYS as k}<option>{k}</option>{/each}
+					</select>
+				{:else}
+					<span class="key" class:unknown={!v.key}>{v.key ?? '❓ Key غير معروف'}</span>
+				{/if}
+				{#if v.uploader}<span class="meta">رفعها {v.uploader}</span>{/if}
+				<span style="margin-inline-start:auto"></span>
+				{#if v.pages.some((p) => !isPdf(p))}
+					<button class="btn gold sm" onclick={() => open(v.pages, 0)}>⛶ عرض كامل</button>
+				{/if}
+				{#if auth.admin}<button class="btn danger sm" onclick={() => delVersion(v)}>🗑</button>{/if}
+			</div>
+			{#if v.notes}<p class="meta">{v.notes}</p>{/if}
+			<div class="pages">
+				{#each v.pages as p, i (p.id)}
+					{#if isPdf(p)}
+						<a class="pg pdf" href={fileUrl(p.path)} target="_blank">📄 PDF</a>
+					{:else}
+						<button class="pg" onclick={() => open(v.pages, v.pages.filter((x) => !isPdf(x)).indexOf(p))}>
+							<img src={fileUrl(p.path)} alt="ورقة {i + 1}" loading="lazy" />
+						</button>
+					{/if}
+				{/each}
+			</div>
+		</div>
+	{/each}
+
+	<a class="btn" style="margin-top:18px" href="/upload?hymn={hymn.id}">+ إضافة نسخة جديدة</a>
+{:else}
+	<p class="meta">جارِ التحميل...</p>
+{/if}
+
+{#if viewer}
+	<div
+		class="viewer"
+		role="dialog"
+		tabindex="-1"
+		ontouchstart={(e) => (touchX = e.touches[0].clientX)}
+		ontouchend={(e) => {
+			const dx = e.changedTouches[0].clientX - touchX;
+			if (Math.abs(dx) > 50) step(dx > 0 ? 1 : -1);
+		}}
+	>
+		<img src={fileUrl(viewer.pages[viewer.i].path)} alt="" />
+		<div class="bar">
+			<button class="btn ghost sm" onclick={() => step(-1)} disabled={viewer.i === 0}>→</button>
+			<span>{viewer.i + 1} / {viewer.pages.length}</span>
+			<button class="btn ghost sm" onclick={() => step(1)} disabled={viewer.i === viewer.pages.length - 1}>←</button>
+			<button class="btn gold sm" onclick={close}>✕ إغلاق</button>
+		</div>
+	</div>
+{/if}
+
+<style>
+	.pages { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+	.pg {
+		width: 150px; height: 200px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+		padding: 0; background: #fff; cursor: zoom-in; box-shadow: var(--sh); transition: .2s;
+		display: flex; align-items: center; justify-content: center; font-size: 20px;
+	}
+	.pg:hover { transform: scale(1.04); }
+	.pg img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+	.viewer { position: fixed; inset: 0; z-index: 50; background: #0f172a; display: flex; flex-direction: column; }
+	.viewer img { flex: 1; min-height: 0; object-fit: contain; background: #fff; width: 100%; }
+	.bar { display: flex; gap: 12px; justify-content: center; align-items: center; padding: 10px; color: #fff; }
+</style>
