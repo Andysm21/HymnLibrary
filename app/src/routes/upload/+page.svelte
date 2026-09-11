@@ -3,25 +3,32 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { sb } from '$lib/supabase';
-	import { KEYS, norm, compress } from '$lib/util';
+	import { KEYS, compress } from '$lib/util';
+	import TagPicker from '$lib/TagPicker.svelte';
 
 	type Match = { id: number; name: string; score: number };
-	type Tag = { id?: number; name: string };
+	type Kind = 'chords' | 'melody';
+	type Item = { file: File; url: string };
 
 	let name = $state('');
 	let key = $state('');
 	let uploader = $state('');
 	let notes = $state('');
+	let lyricsBy = $state('');
+	let composedBy = $state('');
 	let matches = $state<Match[]>([]);
 	let target = $state<number | null>(null); // existing hymn id → add as version; null → new hymn
-	let tagQ = $state('');
-	let tagSug = $state<Match[]>([]);
-	let chosen = $state<Tag[]>([]);
-	let files = $state<{ file: File; url: string }[]>([]);
+	let chosen = $state<{ id: number; name: string; approved?: boolean }[]>([]);
+	let files = $state<Record<Kind, Item[]>>({ chords: [], melody: [] });
 	let busy = $state(false);
 	let progress = $state('');
 	let msg = $state('');
-	let t1: ReturnType<typeof setTimeout>, t2: ReturnType<typeof setTimeout>;
+	let t1: ReturnType<typeof setTimeout>;
+
+	const sections: { kind: Kind; title: string; sub: string }[] = [
+		{ kind: 'chords', title: '🎸 الكوردات · Chords', sub: 'ورق الكلمات مع الكوردات' },
+		{ kind: 'melody', title: '🎼 اللحن · Melody', sub: 'النوتة الموسيقية' }
+	];
 
 	onMount(async () => {
 		try { uploader = localStorage.getItem('uploader') ?? ''; } catch {}
@@ -42,55 +49,35 @@
 		}, 300);
 	}
 
-	function onTag() {
-		clearTimeout(t2);
-		t2 = setTimeout(async () => {
-			if (!tagQ.trim()) return (tagSug = []);
-			const { data } = await sb.rpc('similar_tags', { q: tagQ });
-			tagSug = (data ?? []).filter((s: Match) => !chosen.some((c) => c.name === s.name));
-		}, 200);
-	}
-	function addTag(t: Tag) {
-		t.name = t.name.trim();
-		if (t.name && !chosen.some((c) => norm(c.name) === norm(t.name))) chosen.push(t);
-		tagQ = '';
-		tagSug = [];
-	}
-	function onTagKey(e: KeyboardEvent) {
-		if (e.key !== 'Enter') return;
-		e.preventDefault();
-		addTag(tagSug.find((s) => norm(s.name) === norm(tagQ)) ?? { name: tagQ });
-	}
-
-	function pick(e: Event & { currentTarget: HTMLInputElement }) {
-		for (const f of e.currentTarget.files ?? []) files.push({ file: f, url: URL.createObjectURL(f) });
+	function pick(kind: Kind, e: Event & { currentTarget: HTMLInputElement }) {
+		for (const f of e.currentTarget.files ?? []) files[kind].push({ file: f, url: URL.createObjectURL(f) });
 		e.currentTarget.value = '';
 	}
-	function move(i: number, d: number) {
+	function move(list: Item[], i: number, d: number) {
 		const j = i + d;
-		if (j < 0 || j >= files.length) return;
-		[files[i], files[j]] = [files[j], files[i]];
+		if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
 	}
 
 	async function submit() {
 		msg = '';
+		const all = [...files.chords.map((f) => ({ ...f, kind: 'chords' as Kind })), ...files.melody.map((f) => ({ ...f, kind: 'melody' as Kind }))];
 		if (!name.trim()) return (msg = 'اكتب اسم الترنيمة');
-		if (!files.length) return (msg = 'أضف ورقة واحدة على الأقل');
+		if (!all.length) return (msg = 'أضف ورقة كوردات أو لحن واحدة على الأقل');
 		busy = true;
 		try {
 			try { localStorage.setItem('uploader', uploader); } catch {}
 			// 1. Upload files first (anon users can't update rows later).
 			const folder = crypto.randomUUID();
-			const paths: string[] = [];
+			const rows: { path: string; kind: Kind; position: number }[] = [];
 			let thumb: string | null = null;
-			for (const [i, { file }] of files.entries()) {
-				progress = `رفع الورقة ${i + 1} من ${files.length}...`;
+			for (const [i, { file, kind }] of all.entries()) {
+				progress = `رفع الملف ${i + 1} من ${all.length}...`;
 				const pdf = file.type === 'application/pdf';
-				const path = `${folder}/${i}.${pdf ? 'pdf' : 'jpg'}`;
+				const path = `${folder}/${kind}-${i}.${pdf ? 'pdf' : 'jpg'}`;
 				const body = pdf ? file : await compress(file, 2000, 0.82);
 				const { error } = await sb.storage.from('sheets').upload(path, body, { contentType: pdf ? 'application/pdf' : 'image/jpeg' });
 				if (error) throw error;
-				paths.push(path);
+				rows.push({ path, kind, position: i });
 				if (!thumb && !pdf) {
 					thumb = `${folder}/thumb.jpg`;
 					await sb.storage.from('sheets').upload(thumb, await compress(file, 480, 0.7), { contentType: 'image/jpeg' });
@@ -100,7 +87,11 @@
 			// 2. Hymn (existing or new)
 			let hymnId = target;
 			if (!hymnId) {
-				const { data, error } = await sb.from('hymns').insert({ name: name.trim() }).select('id').single();
+				const { data, error } = await sb
+					.from('hymns')
+					.insert({ name: name.trim(), lyrics_by: lyricsBy.trim() || null, composed_by: composedBy.trim() || null })
+					.select('id')
+					.single();
 				if (error) throw error;
 				hymnId = data.id;
 			}
@@ -111,17 +102,11 @@
 				.select('id')
 				.single();
 			if (ve) throw ve;
-			const { error: pe } = await sb.from('pages').insert(paths.map((path, position) => ({ version_id: v.id, path, position })));
+			const { error: pe } = await sb.from('pages').insert(rows.map((r) => ({ ...r, version_id: v.id })));
 			if (pe) throw pe;
-			// 4. Tags (new ones are created unapproved)
-			for (const t of chosen) {
-				let tagId = t.id;
-				if (!tagId) {
-					const ins = await sb.from('tags').insert({ name: t.name }).select('id').single();
-					tagId = ins.data?.id ?? (await sb.from('tags').select('id').eq('name', t.name).single()).data?.id;
-				}
-				if (tagId) await sb.from('hymn_tags').upsert({ hymn_id: hymnId, tag_id: tagId }, { ignoreDuplicates: true });
-			}
+			// 4. Tags (already exist — new ones were added by the picker)
+			if (chosen.length)
+				await sb.from('hymn_tags').upsert(chosen.map((t) => ({ hymn_id: hymnId, tag_id: t.id })), { ignoreDuplicates: true });
 			goto(`/hymn/${hymnId}`);
 		} catch (e) {
 			msg = 'حدث خطأ: ' + (e as Error).message;
@@ -133,7 +118,7 @@
 
 <div class="card" style="max-width:660px;margin:auto">
 	<h1 style="margin:0 0 4px;font-size:24px">رفع ترنيمة</h1>
-	<p class="meta" style="margin:0">Upload a hymn sheet — takes less than a minute</p>
+	<p class="meta" style="margin:0">Upload a hymn — takes less than a minute</p>
 
 	<label for="name">اسم الترنيمة · Name</label>
 	<input id="name" bind:value={name} oninput={onName} placeholder="مثال: يا مريم البكر" autocomplete="off" />
@@ -153,49 +138,46 @@
 		{#each KEYS as k}<option>{k}</option>{/each}
 	</select>
 
-	<label for="tag">الوسوم · Tags</label>
-	<input id="tag" bind:value={tagQ} oninput={onTag} onkeydown={onTagKey} placeholder="اكتب وسم... مثال: العذراء" autocomplete="off" />
-	{#if tagQ.trim()}
-		<div class="hint">
-			{#if tagSug.length}
-				هل تقصد:
-				{#each tagSug as s}<button class="tag" onclick={() => addTag(s)}>{s.name}</button>{/each}
-				<br />
-			{/if}
-			<button class="tag pending" onclick={() => addTag({ name: tagQ })}>+ «{tagQ.trim()}» وسم جديد</button>
-		</div>
-	{/if}
-	<div style="margin-top:6px">
-		{#each chosen as t, i}
-			<span class="tag on" class:pending={!t.id}>
-				{t.name}{t.id ? '' : ' (جديد)'}
-				<span class="x" role="button" tabindex="0" title="حذف" onclick={() => chosen.splice(i, 1)} onkeydown={() => {}}>✕</span>
-			</span>
-		{/each}
-	</div>
+	<p class="lbl">الوسوم · Tags</p>
+	<TagPicker bind:chosen />
 
-	<p style="font-weight:600;margin:16px 0 6px">الأوراق · Pages</p>
-	<div class="row">
-		<label class="btn big" style="margin:0">📷 صوّر الورقة<small>Take photo</small>
-			<input type="file" accept="image/*" capture="environment" onchange={pick} hidden />
-		</label>
-		<label class="btn big ghost" style="margin:0">🖼 من الجهاز<small>Choose files</small>
-			<input type="file" accept="image/*,application/pdf" multiple onchange={pick} hidden />
-		</label>
-	</div>
-	{#if files.length}
-		<div class="files">
-			{#each files as f, i (f.url)}
-				<div class="f">
-					{#if f.file.type === 'application/pdf'}<div class="pdf">📄</div>{:else}<img src={f.url} alt="" />{/if}
-					<span class="n">{i + 1}</span>
-					<div class="ctl">
-						<button onclick={() => move(i, -1)} title="قبل">→</button>
-						<button onclick={() => files.splice(i, 1)} title="حذف">✕</button>
-						<button onclick={() => move(i, 1)} title="بعد">←</button>
-					</div>
+	{#each sections as s}
+		<div class="section">
+			<p class="lbl" style="margin-top:0">{s.title} <span class="meta">— {s.sub} (صور أو PDF)</span></p>
+			<div class="row">
+				<label class="btn big" style="margin:0">📷 صوّر<small>Take photo</small>
+					<input type="file" accept="image/*" capture="environment" onchange={(e) => pick(s.kind, e)} hidden />
+				</label>
+				<label class="btn big ghost" style="margin:0">🖼 من الجهاز<small>Images / PDF</small>
+					<input type="file" accept="image/*,application/pdf" multiple onchange={(e) => pick(s.kind, e)} hidden />
+				</label>
+			</div>
+			{#if files[s.kind].length}
+				<div class="files">
+					{#each files[s.kind] as f, i (f.url)}
+						<div class="f">
+							{#if f.file.type === 'application/pdf'}<div class="pdf">📄</div>{:else}<img src={f.url} alt="" />{/if}
+							<span class="n">{i + 1}</span>
+							<div class="ctl">
+								<button onclick={() => move(files[s.kind], i, -1)} title="قبل">→</button>
+								<button onclick={() => files[s.kind].splice(i, 1)} title="حذف">✕</button>
+								<button onclick={() => move(files[s.kind], i, 1)} title="بعد">←</button>
+							</div>
+						</div>
+					{/each}
 				</div>
-			{/each}
+			{/if}
+		</div>
+	{/each}
+
+	{#if !target}
+		<div class="section credits">
+			<p class="lbl" style="margin-top:0">✍ من كنيستنا؟ · By our church? <span class="meta">(اختياري)</span></p>
+			<p class="meta" style="margin:0 0 6px">لو الترنيمة من تأليف أو تلحين أحد من الكنيسة — تقديراً لتعبهم 🙏</p>
+			<label for="lyr" style="margin-top:6px">كلمات · Lyrics by</label>
+			<input id="lyr" bind:value={lyricsBy} placeholder="مثال: مينا جرجس، ماريا عادل" />
+			<label for="comp">ألحان · Composed by</label>
+			<input id="comp" bind:value={composedBy} placeholder="مثال: بيشوي فايز" />
 		</div>
 	{/if}
 
@@ -211,6 +193,9 @@
 </div>
 
 <style>
+	.lbl { font-weight: 600; margin: 16px 0 6px; }
+	.section { margin-top: 18px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: #fafbff; }
+	.credits { background: #fffdf5; border-color: #f3e3b3; }
 	.opt { font-weight: 400; display: flex; gap: 8px; align-items: center; margin: 6px 0 0; }
 	.opt input { width: auto; }
 	.big small { font-size: 12px; opacity: .8; font-weight: 400; }

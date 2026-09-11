@@ -3,7 +3,7 @@
 	import { sb, fileUrl } from '$lib/supabase';
 	import { KEYS, norm } from '$lib/util';
 
-	type Hymn = { id: number; name: string; versions: { key: string | null; thumb: string | null }[]; hymn_tags: { tag_id: number }[] };
+	type Hymn = { id: number; name: string; lyrics_by: string | null; composed_by: string | null; versions: { key: string | null; thumb: string | null }[]; hymn_tags: { tag_id: number }[] };
 	let hymns = $state<Hymn[]>([]);
 	let tags = $state<{ id: number; name: string }[]>([]);
 	let loading = $state(true);
@@ -14,7 +14,7 @@
 
 	onMount(async () => {
 		const [h, t] = await Promise.all([
-			sb.from('hymns').select('id,name,versions(key,thumb),hymn_tags(tag_id)').order('name'),
+			sb.from('hymns').select('id,name,lyrics_by,composed_by,versions(key,thumb),hymn_tags(tag_id)').order('name'),
 			sb.from('tags').select('id,name').eq('approved', true).order('name')
 		]);
 		if (h.error) err = h.error.message;
@@ -28,6 +28,7 @@
 		const w = norm(word);
 		return (
 			norm(h.name).includes(w) ||
+			norm((h.lyrics_by ?? '') + (h.composed_by ?? '')).includes(w) ||
 			h.hymn_tags.some((t) => norm(tagName(t.tag_id) ?? '').includes(w)) ||
 			h.versions.some((v) => v.key?.toLowerCase() === word.toLowerCase())
 		);

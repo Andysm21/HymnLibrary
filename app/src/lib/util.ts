@@ -9,7 +9,12 @@ export const norm = (s: string) =>
 		.replace(/[أإآ]/g, 'ا')
 		.replace(/ى/g, 'ي')
 		.replace(/ة/g, 'ه')
-		.replace(/[ً-ْ\s]/g, '');
+		// Common spelling variants: عدرا = عذراء, كتير = كثير, ضلمة = ظلمة
+		.replace(/ذ/g, 'د')
+		.replace(/ث/g, 'س')
+		.replace(/ظ/g, 'ض')
+		.replace(/[ؤئ]/g, 'ء')
+		.replace(/[ءـً-ْ\s]/g, '');
 
 // Resize + recompress a photo in the browser so uploads stay small (~200-400KB).
 export async function compress(file: File, max: number, quality: number): Promise<Blob> {

@@ -5,9 +5,9 @@
 	import { auth } from '$lib/auth.svelte';
 	import { KEYS } from '$lib/util';
 
-	type Page = { id: number; path: string; position: number };
+	type Page = { id: number; path: string; position: number; kind: 'chords' | 'melody' };
 	type Version = { id: number; key: string | null; uploader: string | null; notes: string | null; created_at: string; pages: Page[] };
-	type Hymn = { id: number; name: string; versions: Version[]; hymn_tags: { tags: { id: number; name: string; approved: boolean } }[] };
+	type Hymn = { id: number; name: string; lyrics_by: string | null; composed_by: string | null; versions: Version[]; hymn_tags: { tags: { id: number; name: string; approved: boolean } }[] };
 
 	let hymn = $state<Hymn | null>(null);
 	let err = $state('');
@@ -22,7 +22,7 @@
 	async function load(id: number) {
 		const { data, error } = await sb
 			.from('hymns')
-			.select('id,name,versions(id,key,uploader,notes,created_at,pages(id,path,position)),hymn_tags(tags(id,name,approved))')
+			.select('id,name,lyrics_by,composed_by,versions(id,key,uploader,notes,created_at,pages(id,path,position,kind)),hymn_tags(tags(id,name,approved))')
 			.eq('id', id)
 			.single();
 		if (error) return (err = error.message);
@@ -51,6 +51,18 @@
 		const name = prompt('الاسم الجديد', hymn!.name);
 		if (name?.trim()) { await sb.from('hymns').update({ name: name.trim() }).eq('id', id); load(id); }
 	}
+	async function editCredits() {
+		const lyrics_by = prompt('كلمات · Lyrics by (اتركه فارغاً للحذف)', hymn!.lyrics_by ?? '');
+		if (lyrics_by === null) return;
+		const composed_by = prompt('ألحان · Composed by (اتركه فارغاً للحذف)', hymn!.composed_by ?? '');
+		if (composed_by === null) return;
+		await sb.from('hymns').update({ lyrics_by: lyrics_by.trim() || null, composed_by: composed_by.trim() || null }).eq('id', id);
+		load(id);
+	}
+	const groups = [
+		{ kind: 'chords', title: '🎸 الكوردات · Chords' },
+		{ kind: 'melody', title: '🎼 اللحن · Melody' }
+	] as const;
 	async function setKey(v: Version, key: string) {
 		await sb.from('versions').update({ key: key || null }).eq('id', v.id);
 		v.key = key || null;
@@ -103,6 +115,20 @@
 		{/each}
 	</div>
 
+	{#if hymn.lyrics_by || hymn.composed_by}
+		<div class="credits">
+			<span class="heart">🙏</span>
+			<div>
+				{#if hymn.lyrics_by}<div>✍ كلمات: <b>{hymn.lyrics_by}</b></div>{/if}
+				{#if hymn.composed_by}<div>🎵 ألحان: <b>{hymn.composed_by}</b></div>{/if}
+				<div class="meta">من خدام كنيستنا — شكراً لتعبكم</div>
+			</div>
+			{#if auth.admin}<button class="btn ghost sm" style="margin-inline-start:auto" onclick={editCredits}>✏</button>{/if}
+		</div>
+	{:else if auth.admin}
+		<button class="btn ghost sm" style="margin-top:10px" onclick={editCredits}>+ إضافة المؤلف / الملحن</button>
+	{/if}
+
 	{#each hymn.versions as v, n (v.id)}
 		<div class="card" style="margin-top:16px">
 			<div class="row">
@@ -123,17 +149,23 @@
 				{#if auth.admin}<button class="btn danger sm" onclick={() => delVersion(v)}>🗑</button>{/if}
 			</div>
 			{#if v.notes}<p class="meta">{v.notes}</p>{/if}
-			<div class="pages">
-				{#each v.pages as p, i (p.id)}
-					{#if isPdf(p)}
-						<a class="pg pdf" href={fileUrl(p.path)} target="_blank">📄 PDF</a>
-					{:else}
-						<button class="pg" onclick={() => open(v.pages, v.pages.filter((x) => !isPdf(x)).indexOf(p))}>
-							<img src={fileUrl(p.path)} alt="ورقة {i + 1}" loading="lazy" />
-						</button>
-					{/if}
-				{/each}
-			</div>
+			{#each groups as g}
+				{@const list = v.pages.filter((p) => (p.kind ?? 'chords') === g.kind)}
+				{#if list.length}
+					<p class="group">{g.title}</p>
+					<div class="pages">
+						{#each list as p, i (p.id)}
+							{#if isPdf(p)}
+								<a class="pg pdf" href={fileUrl(p.path)} target="_blank">📄 PDF</a>
+							{:else}
+								<button class="pg" onclick={() => open(list, list.filter((x) => !isPdf(x)).indexOf(p))}>
+									<img src={fileUrl(p.path)} alt="ورقة {i + 1}" loading="lazy" />
+								</button>
+							{/if}
+						{/each}
+					</div>
+				{/if}
+			{/each}
 		</div>
 	{/each}
 
@@ -164,7 +196,13 @@
 {/if}
 
 <style>
-	.pages { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+	.pages { display: flex; gap: 12px; flex-wrap: wrap; }
+	.group { font-weight: 700; margin: 16px 0 8px; color: var(--accent); }
+	.credits {
+		display: flex; gap: 12px; align-items: center; margin-top: 14px; padding: 14px 16px; border-radius: 14px;
+		background: linear-gradient(135deg, #fffbeb, #fdf6e3); border: 1px solid #f3e3b3;
+	}
+	.heart { font-size: 28px; }
 	.pg {
 		width: 150px; height: 200px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
 		padding: 0; background: #fff; cursor: zoom-in; box-shadow: var(--sh); transition: .2s;
