@@ -23,28 +23,43 @@
 		loading = false;
 	});
 
+	// Every word typed must match the name, a tag, or a key (e.g. "العذراء G").
+	function matches(h: Hymn, word: string) {
+		const w = norm(word);
+		return (
+			norm(h.name).includes(w) ||
+			h.hymn_tags.some((t) => norm(tagName(t.tag_id) ?? '').includes(w)) ||
+			h.versions.some((v) => v.key?.toLowerCase() === word.toLowerCase())
+		);
+	}
+	const words = $derived(q.trim().split(/\s+/).filter(Boolean));
 	const shown = $derived(
 		hymns.filter(
 			(h) =>
-				(!q || norm(h.name).includes(norm(q))) &&
+				(norm(h.name).includes(norm(q)) || words.every((w) => matches(h, w))) &&
 				(!key || h.versions.some((v) => (key === '?' ? !v.key : v.key === key))) &&
 				sel.every((id) => h.hymn_tags.some((t) => t.tag_id === id))
 		)
 	);
 	const tagName = (id: number) => tags.find((t) => t.id === id)?.name;
-	const toggle = (id: number) => (sel = sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
+	const active = $derived(!!q || !!key || sel.length > 0);
+	const reset = () => ((q = ''), (key = ''), (sel = []));
+	const toggle =(id: number) => (sel = sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
 </script>
 
 <section class="hero">
 	<h1>ابحث عن ترنيمة</h1>
 	<p>Search by name, key, or tag · {hymns.length} ترنيمة</p>
 	<div class="row">
-		<input bind:value={q} placeholder="🔍 اسم الترنيمة... / Hymn name..." style="flex:3;min-width:200px" />
+		<input bind:value={q} placeholder="🔍 اسم، وسم، أو مقام... / Name, tag, or key..." style="flex:3;min-width:200px" />
 		<select bind:value={key} style="flex:1;min-width:130px">
 			<option value="">كل المقامات · Key</option>
 			<option value="?">❓ غير معروف</option>
 			{#each KEYS as k}<option>{k}</option>{/each}
 		</select>
+		{#if active}
+			<button class="btn gold" onclick={reset}>✕ مسح البحث · Reset</button>
+		{/if}
 	</div>
 </section>
 
@@ -61,7 +76,10 @@
 {:else if !shown.length}
 	<div class="card" style="text-align:center">
 		<p>لا توجد نتائج · No results</p>
-		<a class="btn" href="/upload">+ رفع ترنيمة جديدة</a>
+		<div class="row" style="justify-content:center">
+			{#if active}<button class="btn ghost" onclick={reset}>✕ مسح البحث</button>{/if}
+			<a class="btn" href="/upload">+ رفع ترنيمة جديدة</a>
+		</div>
 	</div>
 {:else}
 	<div class="grid">
