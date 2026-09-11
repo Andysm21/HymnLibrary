@@ -4,10 +4,14 @@
 	import { sb, fileUrl, deleteVersion } from '$lib/supabase';
 	import { auth } from '$lib/auth.svelte';
 	import { KEYS } from '$lib/util';
+	import TagPicker from '$lib/TagPicker.svelte';
 
 	type Page = { id: number; path: string; position: number; kind: 'chords' | 'melody' };
 	type Version = { id: number; key: string | null; uploader: string | null; notes: string | null; created_at: string; pages: Page[] };
-	type Hymn = { id: number; name: string; lyrics_by: string | null; composed_by: string | null; versions: Version[]; hymn_tags: { tags: { id: number; name: string; approved: boolean } }[] };
+	type Hymn = {
+		id: number; name: string; lyrics_by: string | null; composed_by: string | null; versions: Version[];
+		hymn_tags: { approved: boolean; tags: { id: number; name: string; approved: boolean } }[];
+	};
 
 	let hymn = $state<Hymn | null>(null);
 	let err = $state('');
@@ -22,7 +26,7 @@
 	async function load(id: number) {
 		const { data, error } = await sb
 			.from('hymns')
-			.select('id,name,lyrics_by,composed_by,versions(id,key,uploader,notes,created_at,pages(id,path,position,kind)),hymn_tags(tags(id,name,approved))')
+			.select('id,name,lyrics_by,composed_by,versions(id,key,uploader,notes,created_at,pages(id,path,position,kind)),hymn_tags(approved,tags(id,name,approved))')
 			.eq('id', id)
 			.single();
 		if (error) return (err = error.message);
@@ -51,6 +55,29 @@
 		const name = prompt('الاسم الجديد', hymn!.name);
 		if (name?.trim()) { await sb.from('hymns').update({ name: name.trim() }).eq('id', id); load(id); }
 	}
+	// Anyone can add tags to an existing hymn. Once approval is switched on,
+	// a database trigger marks non-admin additions as pending.
+	let adding = $state(false);
+	let newTags = $state<{ id: number; name: string; approved?: boolean }[]>([]);
+	let saving = $state(false);
+	let addMsg = $state('');
+
+	async function saveTags() {
+		if (!newTags.length) return (adding = false);
+		saving = true;
+		let by = '';
+		try { by = localStorage.getItem('uploader') ?? ''; } catch {}
+		const { error } = await sb
+			.from('hymn_tags')
+			.upsert(newTags.map((t) => ({ hymn_id: id, tag_id: t.id, added_by: by || null })), { ignoreDuplicates: true });
+		saving = false;
+		if (error) return (addMsg = error.message);
+		addMsg = '';
+		newTags = [];
+		adding = false;
+		load(id);
+	}
+
 	async function editCredits() {
 		const lyrics_by = prompt('كلمات · Lyrics by (اتركه فارغاً للحذف)', hymn!.lyrics_by ?? '');
 		if (lyrics_by === null) return;
@@ -106,14 +133,29 @@
 			<button class="btn danger sm" onclick={delHymn}>🗑 حذف الترنيمة</button>
 		{/if}
 	</div>
-	<div>
-		{#each hymn.hymn_tags as { tags: t }}
-			<span class="tag" class:pending={!t.approved}>
-				{t.name}
-				{#if auth.admin}<span class="x" role="button" tabindex="0" onclick={() => removeTag(t.id)} onkeydown={() => {}}>✕</span>{/if}
+	<div class="row" style="gap:4px">
+		{#each hymn.hymn_tags as ht}
+			<span class="tag" class:pending={!ht.approved || !ht.tags.approved} title={ht.approved ? '' : 'بانتظار موافقة المشرف'}>
+				{ht.tags.name}{#if !ht.approved}<span class="meta"> ⏳</span>{/if}
+				{#if auth.admin}<button class="x" onclick={() => removeTag(ht.tags.id)}>✕</button>{/if}
 			</span>
 		{/each}
+		{#if !adding}
+			<button class="btn ghost sm" onclick={() => (adding = true)}>+ إضافة وسوم</button>
+		{/if}
 	</div>
+
+	{#if adding}
+		<div class="card" style="margin-top:10px;padding:14px">
+			<p class="meta" style="margin:0 0 8px">اختر وسوم لإضافتها لهذه الترنيمة</p>
+			<TagPicker bind:chosen={newTags} />
+			{#if addMsg}<p class="error">{addMsg}</p>{/if}
+			<div class="row" style="margin-top:10px">
+				<button class="btn" onclick={saveTags} disabled={saving}>{saving ? '...' : '✓ حفظ'}</button>
+				<button class="btn ghost" onclick={() => ((adding = false), (newTags = []))}>إلغاء</button>
+			</div>
+		</div>
+	{/if}
 
 	{#if hymn.lyrics_by || hymn.composed_by}
 		<div class="credits">
@@ -203,6 +245,7 @@
 		background: linear-gradient(135deg, #fffbeb, #fdf6e3); border: 1px solid #f3e3b3;
 	}
 	.heart { font-size: 28px; }
+	.x { background: none; border: 0; padding: 0 2px; font: inherit; color: inherit; cursor: pointer; opacity: .7; }
 	.pg {
 		width: 150px; height: 200px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
 		padding: 0; background: #fff; cursor: zoom-in; box-shadow: var(--sh); transition: .2s;

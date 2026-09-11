@@ -18,6 +18,8 @@
 	let newTag = $state('');
 	let pickKey = $state<Record<number, string>>({});
 	let mergeTo = $state<Record<number, string>>({});
+	let pendingLinks = $state<{ hymn_id: number; tag_id: number; added_by: string | null; hymns: { name: string }; tags: { name: string } }[]>([]);
+	let requireApproval = $state(false);
 
 	const approved = $derived(tags.filter((t) => t.approved));
 	const pending = $derived(tags.filter((t) => !t.approved));
@@ -35,13 +37,17 @@
 	async function load() {
 		const count = (t: string) => sb.from(t).select('*', { count: 'exact', head: true }).then((r) => r.count ?? 0);
 		const sel = 'id,key,uploader,created_at,hymns(id,name)';
-		const [u, r, t, p, hymns, versions, pages] = await Promise.all([
+		const [u, r, t, p, links, setting, hymns, versions, pages] = await Promise.all([
 			sb.from('versions').select(sel).is('key', null).order('created_at'),
 			sb.from('versions').select(sel).order('created_at', { ascending: false }).limit(15),
 			sb.from('tags').select('id,name,approved').order('name'),
 			sb.rpc('similar_hymn_pairs'),
+			sb.from('hymn_tags').select('hymn_id,tag_id,added_by,hymns(name),tags(name)').eq('approved', false),
+			sb.from('settings').select('value').eq('key', 'require_tag_approval').single(),
 			count('hymns'), count('versions'), count('pages')
 		]);
+		pendingLinks = (links.data as unknown as typeof pendingLinks) ?? [];
+		requireApproval = !!setting.data?.value;
 		unknown = (u.data as unknown as Ver[]) ?? [];
 		recent = (r.data as unknown as Ver[]) ?? [];
 		tags = t.data ?? [];
@@ -61,6 +67,13 @@
 	const mergeHymns = (p: Pair) =>
 		confirm(`دمج «${p.b_name}» داخل «${p.a_name}»؟`) && run(sb.rpc('merge_hymns', { keep: p.a_id, drop_id: p.b_id }));
 	const delVer = (v: Ver) => confirm(`حذف نسخة «${v.hymns.name}»؟`) && run(deleteVersion(v.id));
+	const approveLink = (hymn_id: number, tag_id: number) =>
+		run(sb.from('hymn_tags').update({ approved: true }).eq('hymn_id', hymn_id).eq('tag_id', tag_id));
+	const rejectLink = (hymn_id: number, tag_id: number) =>
+		run(sb.from('hymn_tags').delete().eq('hymn_id', hymn_id).eq('tag_id', tag_id));
+	const toggleApproval = () =>
+		run(sb.from('settings').update({ value: !requireApproval }).eq('key', 'require_tag_approval'));
+
 	function addTag() {
 		if (!newTag.trim()) return;
 		run(sb.from('tags').insert({ name: newTag.trim(), approved: true }));
@@ -119,6 +132,29 @@
 					<button class="btn sm" onclick={() => saveKey(v.id)}>حفظ</button>
 				</div>
 			{:else}<p class="meta">✓ لا يوجد</p>{/each}
+		</div>
+
+		<div class="card">
+			<h2>⏳ وسوم مضافة لترانيم · Tag requests <span class="badge">{pendingLinks.length}</span></h2>
+			{#each pendingLinks as l (l.hymn_id + '-' + l.tag_id)}
+				<div class="row line">
+					<span style="flex:1"><a href="/hymn/{l.hymn_id}"><b>{l.hymns.name}</b></a> ← <span class="tag">{l.tags.name}</span></span>
+					{#if l.added_by}<span class="meta">{l.added_by}</span>{/if}
+					<button class="btn sm" onclick={() => approveLink(l.hymn_id, l.tag_id)}>قبول</button>
+					<button class="btn danger sm" onclick={() => rejectLink(l.hymn_id, l.tag_id)}>رفض</button>
+				</div>
+			{:else}<p class="meta">✓ لا يوجد</p>{/each}
+			<div class="row line" style="border: 0; margin-top: 10px">
+				<label style="margin:0;display:flex;gap:8px;align-items:center;font-weight:600">
+					<input type="checkbox" checked={requireApproval} onchange={toggleApproval} style="width:auto" />
+					🔒 وضع الإطلاق: موافقة المشرف مطلوبة لأي وسم جديد
+				</label>
+			</div>
+			<p class="meta" style="margin:4px 0 0">
+				{requireApproval
+					? 'مفعّل — أي وسم يضيفه المستخدمون ينتظر موافقتك.'
+					: 'غير مفعّل — الوسوم تُضاف فوراً. فعّله عند الإطلاق.'}
+			</p>
 		</div>
 
 		<div class="card">

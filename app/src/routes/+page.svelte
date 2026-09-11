@@ -3,7 +3,10 @@
 	import { sb, fileUrl } from '$lib/supabase';
 	import { KEYS, norm } from '$lib/util';
 
-	type Hymn = { id: number; name: string; lyrics_by: string | null; composed_by: string | null; versions: { key: string | null; thumb: string | null }[]; hymn_tags: { tag_id: number }[] };
+	type Hymn = {
+		id: number; name: string; lyrics_by: string | null; composed_by: string | null;
+		versions: { key: string | null; thumb: string | null }[]; hymn_tags: { tag_id: number; approved: boolean }[];
+	};
 	let hymns = $state<Hymn[]>([]);
 	let tags = $state<{ id: number; name: string }[]>([]);
 	let loading = $state(true);
@@ -14,11 +17,12 @@
 
 	onMount(async () => {
 		const [h, t] = await Promise.all([
-			sb.from('hymns').select('id,name,lyrics_by,composed_by,versions(key,thumb),hymn_tags(tag_id)').order('name'),
+			sb.from('hymns').select('id,name,lyrics_by,composed_by,versions(key,thumb),hymn_tags(tag_id,approved)').order('name'),
 			sb.from('tags').select('id,name').eq('approved', true).order('name')
 		]);
 		if (h.error) err = h.error.message;
-		hymns = (h.data as Hymn[]) ?? [];
+		// Tags waiting for admin approval don't affect search or filters yet.
+		hymns = ((h.data as Hymn[]) ?? []).map((x) => ({ ...x, hymn_tags: x.hymn_tags.filter((t) => t.approved !== false) }));
 		tags = t.data ?? [];
 		loading = false;
 	});
