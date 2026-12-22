@@ -121,7 +121,7 @@
 				tags: JSON.stringify(chosen)
 			}).forEach(([k, v]) => form.append(k, String(v)));
 
-			const res = await fetch('?/default', { method: 'POST', body: form });
+			const res = await fetch('', { method: 'POST', body: form, headers: { 'x-sveltekit-action': 'true' } });
 			const result = deserialize(await res.text());
 			if (result.type === 'redirect') return goto(result.location, { invalidateAll: true });
 			const why = result.type === 'failure' ? String(result.data?.message ?? '') : '';

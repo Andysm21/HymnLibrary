@@ -1,7 +1,7 @@
 import { configured } from '$lib/server/google';
 import {
-	readLibrary, addTag, linkTags, unlinkTag, setHymn, setVersionKey, deleteVersion, deleteHymn,
-	type Library, type Kind
+	readLibrary, addTag, linkTags, unlinkTag, setHymn, setVersion, addPages, deletePage,
+	deleteVersion, deleteHymn, type Library, type Kind
 } from '$lib/server/store';
 import { isAdmin } from '$lib/server/auth';
 import { error, fail, redirect } from '@sveltejs/kit';
@@ -64,7 +64,7 @@ export const actions: Actions = {
 	},
 
 	untag: async ({ request, params, cookies }) => {
-		if (!isAdmin(cookies)) return fail(403, { message: 'للمشرف فقط' });
+		if (!isAdmin(cookies)) return fail(403, { message: 'admin' });
 		const tagId = Number((await request.formData()).get('tagId'));
 		const { lib, hymn } = await find(Number(params.id));
 		const link = lib.hymnTags.find((l) => l.hymnId === hymn.id && l.tagId === tagId);
@@ -73,10 +73,10 @@ export const actions: Actions = {
 	},
 
 	details: async ({ request, params, cookies }) => {
-		if (!isAdmin(cookies)) return fail(403, { message: 'للمشرف فقط' });
+		if (!isAdmin(cookies)) return fail(403, { message: 'admin' });
 		const form = await request.formData();
 		const name = String(form.get('name') ?? '').trim();
-		if (!name) return fail(400, { message: 'الاسم مطلوب' });
+		if (!name) return fail(400, { message: 'name' });
 		const { hymn } = await find(Number(params.id));
 		await setHymn({
 			...hymn,
@@ -87,17 +87,46 @@ export const actions: Actions = {
 		return { ok: true };
 	},
 
-	key: async ({ request, params, cookies }) => {
-		if (!isAdmin(cookies)) return fail(403, { message: 'للمشرف فقط' });
+	// Scale, credit and notes for one version.
+	version: async ({ request, params, cookies }) => {
+		if (!isAdmin(cookies)) return fail(403, { message: 'admin' });
 		const form = await request.formData();
 		const { lib } = await find(Number(params.id));
 		const version = lib.versions.find((v) => v.id === Number(form.get('versionId')));
-		if (version) await setVersionKey(version, String(form.get('key') ?? '').trim());
+		if (!version) return fail(404, { message: 'version' });
+		await setVersion(
+			version,
+			String(form.get('key') ?? version.key).trim(),
+			String(form.get('uploader') ?? version.uploader).trim(),
+			String(form.get('notes') ?? version.notes).trim()
+		);
+		return { ok: true };
+	},
+
+	// More sheets, melody pages or slides for a version that already exists.
+	addFiles: async ({ request, params, cookies }) => {
+		if (!isAdmin(cookies)) return fail(403, { message: 'admin' });
+		const form = await request.formData();
+		const files = JSON.parse(String(form.get('files') ?? '[]')) as { id: string; kind: Kind; mime: string }[];
+		if (!files.length) return fail(400, { message: 'files' });
+		const { lib } = await find(Number(params.id));
+		const version = lib.versions.find((v) => v.id === Number(form.get('versionId')));
+		if (!version) return fail(404, { message: 'version' });
+		await addPages(lib, version.id, files.map((f) => ({ fileId: f.id, kind: f.kind, mime: f.mime })));
+		return { ok: true };
+	},
+
+	dropPage: async ({ request, params, cookies }) => {
+		if (!isAdmin(cookies)) return fail(403, { message: 'admin' });
+		const fileId = String((await request.formData()).get('fileId'));
+		const { lib } = await find(Number(params.id));
+		const page = lib.pages.find((p) => p.fileId === fileId);
+		if (page) await deletePage(page);
 		return { ok: true };
 	},
 
 	dropVersion: async ({ request, params, cookies }) => {
-		if (!isAdmin(cookies)) return fail(403, { message: 'للمشرف فقط' });
+		if (!isAdmin(cookies)) return fail(403, { message: 'admin' });
 		const versionId = Number((await request.formData()).get('versionId'));
 		const { lib } = await find(Number(params.id));
 		const version = lib.versions.find((v) => v.id === versionId);
@@ -106,7 +135,7 @@ export const actions: Actions = {
 	},
 
 	dropHymn: async ({ params, cookies }) => {
-		if (!isAdmin(cookies)) return fail(403, { message: 'للمشرف فقط' });
+		if (!isAdmin(cookies)) return fail(403, { message: 'admin' });
 		const { lib, hymn } = await find(Number(params.id));
 		await deleteHymn(lib, hymn);
 		redirect(303, '/');

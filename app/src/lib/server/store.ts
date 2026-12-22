@@ -71,11 +71,24 @@ export async function addVersion(
 
 export async function addPages(lib: Library, versionId: number, files: { fileId: string; kind: string; mime: string }[]) {
 	let id = nextId(lib.pages);
+	// Keep each kind's pages in the order they were added.
+	const after: Record<string, number> = {};
+	for (const p of lib.pages.filter((x) => x.versionId === versionId))
+		after[p.kind] = Math.max(after[p.kind] ?? -1, p.position);
 	await sheetAppend(
 		'pages',
-		files.map((f, i) => [id++, versionId, f.fileId, f.kind, i, f.mime])
+		files.map((f) => [id++, versionId, f.fileId, f.kind, (after[f.kind] = (after[f.kind] ?? -1) + 1), f.mime])
 	);
 }
+
+/** Removes one sheet, slide or page, and the Drive file behind it. */
+export async function deletePage(page: Page) {
+	await driveDelete(page.fileId);
+	await sheetClearRow('pages', page.line);
+}
+
+export const setVersion = (v: Version, key: string, uploader: string, notes: string) =>
+	sheetWriteRow('versions', v.line, [v.id, v.hymnId, key, uploader, notes, v.thumb, v.created]);
 
 /** Creates the tag if it is new. Returns its id. */
 export async function addTag(lib: Library, name: string, approved: boolean) {
