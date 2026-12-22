@@ -1,209 +1,244 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { sb } from '$lib/supabase';
-	import { KEYS, compress } from '$lib/util';
+	import { deserialize } from '$app/forms';
+	import { page } from '$app/state';
+	import { KEYS, similarity } from '$lib/text';
+	import { shrink } from '$lib/image';
 	import TagPicker from '$lib/TagPicker.svelte';
 
-	type Match = { id: number; name: string; score: number };
 	type Kind = 'chords' | 'melody';
-	type Item = { file: File; url: string };
+	type Item = { file: File; preview: string };
+
+	let { data } = $props();
 
 	let name = $state('');
+	let hymnId = $state<number | null>(null);
+	let decided = $state(false); // the uploader has answered the "same hymn?" question
 	let key = $state('');
 	let uploader = $state('');
 	let notes = $state('');
 	let lyricsBy = $state('');
 	let composedBy = $state('');
-	let matches = $state<Match[]>([]);
-	let target = $state<number | null>(null); // existing hymn id → add as version; null → new hymn
-	let chosen = $state<{ id: number; name: string; approved?: boolean }[]>([]);
-	let files = $state<Record<Kind, Item[]>>({ chords: [], melody: [] });
+	let chosen = $state<{ id?: number; name: string }[]>([]);
+	let sheets = $state<Record<Kind, Item[]>>({ chords: [], melody: [] });
 	let busy = $state(false);
 	let progress = $state('');
-	let msg = $state('');
-	let t1: ReturnType<typeof setTimeout>;
+	let message = $state('');
 
-	const sections: { kind: Kind; title: string; sub: string }[] = [
-		{ kind: 'chords', title: '🎸 الكوردات · Chords', sub: 'ورق الكلمات مع الكوردات' },
-		{ kind: 'melody', title: '🎼 اللحن · Melody', sub: 'النوتة الموسيقية' }
+	const groups: { kind: Kind; title: string; hint: string }[] = [
+		{ kind: 'chords', title: 'الكوردات', hint: 'ورق الكلمات مع الكوردات (صور أو PDF)' },
+		{ kind: 'melody', title: 'اللحن', hint: 'النوتة الموسيقية (صور أو PDF)' }
 	];
 
-	onMount(async () => {
-		try { uploader = localStorage.getItem('uploader') ?? ''; } catch {}
-		const id = page.url.searchParams.get('hymn');
-		if (id) {
-			const { data } = await sb.from('hymns').select('id,name').eq('id', id).single();
-			if (data) { name = data.name; matches = [{ ...data, score: 1 }]; target = data.id; }
-		}
+	// Offer to file this under a hymn that is already in the library.
+	const alike = $derived(
+		name.trim().length < 2
+			? []
+			: data.hymns
+					.map((h) => ({ h, score: similarity(h.name, name) }))
+					.filter((x) => x.score > 0.55)
+					.sort((a, b) => b.score - a.score)
+					.slice(0, 3)
+					.map((x) => x.h)
+	);
+	const newHymn = $derived(!hymnId);
+
+	$effect(() => {
+		const id = Number(page.url.searchParams.get('hymn'));
+		const known = data.hymns.find((h) => h.id === id);
+		if (known) { name = known.name; hymnId = known.id; decided = true; }
 	});
 
-	function onName() {
-		clearTimeout(t1);
-		t1 = setTimeout(async () => {
-			if (name.trim().length < 2) return (matches = [], (target = null));
-			const { data } = await sb.rpc('similar_hymns', { q: name });
-			matches = data ?? [];
-			target = matches[0]?.score >= 0.6 ? matches[0].id : null;
-		}, 300);
-	}
+	try { uploader ||= localStorage.getItem('uploader') ?? ''; } catch { /* private window */ }
 
-	function pick(kind: Kind, e: Event & { currentTarget: HTMLInputElement }) {
-		for (const f of e.currentTarget.files ?? []) files[kind].push({ file: f, url: URL.createObjectURL(f) });
+	function add(kind: Kind, e: Event & { currentTarget: HTMLInputElement }) {
+		for (const file of e.currentTarget.files ?? []) sheets[kind].push({ file, preview: URL.createObjectURL(file) });
 		e.currentTarget.value = '';
 	}
-	function move(list: Item[], i: number, d: number) {
-		const j = i + d;
+	function shift(list: Item[], i: number, by: number) {
+		const j = i + by;
 		if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
 	}
 
-	async function submit() {
-		msg = '';
-		const all = [...files.chords.map((f) => ({ ...f, kind: 'chords' as Kind })), ...files.melody.map((f) => ({ ...f, kind: 'melody' as Kind }))];
-		if (!name.trim()) return (msg = 'اكتب اسم الترنيمة');
-		if (!all.length) return (msg = 'أضف ورقة كوردات أو لحن واحدة على الأقل');
+	async function send(blob: Blob, type: string, label: string) {
+		const res = await fetch(`/upload/file?name=${encodeURIComponent(label)}`, {
+			method: 'POST',
+			headers: { 'content-type': type },
+			body: blob
+		});
+		if (!res.ok) throw new Error((await res.text()).slice(0, 120));
+		return (await res.json()).id as string;
+	}
+
+	async function publish() {
+		message = '';
+		const all = groups.flatMap((g) => sheets[g.kind].map((s) => ({ ...s, kind: g.kind })));
+		if (!name.trim()) return (message = 'اكتب اسم الترنيمة');
+		if (!all.length) return (message = 'أضف ورقة كوردات أو لحن');
+		if (alike.length && !decided) return (message = 'اختر: نسخة من ترنيمة موجودة أم ترنيمة جديدة؟');
+
 		busy = true;
 		try {
-			try { localStorage.setItem('uploader', uploader); } catch {}
-			// 1. Upload files first (anon users can't update rows later).
-			const folder = crypto.randomUUID();
-			const rows: { path: string; kind: Kind; position: number }[] = [];
-			let thumb: string | null = null;
-			for (const [i, { file, kind }] of all.entries()) {
-				progress = `رفع الملف ${i + 1} من ${all.length}...`;
-				const pdf = file.type === 'application/pdf';
-				const path = `${folder}/${kind}-${i}.${pdf ? 'pdf' : 'jpg'}`;
-				const body = pdf ? file : await compress(file, 2000, 0.82);
-				const { error } = await sb.storage.from('sheets').upload(path, body, { contentType: pdf ? 'application/pdf' : 'image/jpeg' });
-				if (error) throw error;
-				rows.push({ path, kind, position: i });
+			try { localStorage.setItem('uploader', uploader); } catch { /* private window */ }
+
+			const uploaded: { id: string; kind: Kind }[] = [];
+			let thumb = '';
+			for (const [i, item] of all.entries()) {
+				progress = `يرفع الورقة ${i + 1} من ${all.length}`;
+				const pdf = item.file.type === 'application/pdf';
+				const body = pdf ? item.file : await shrink(item.file, 2000, 0.82);
+				uploaded.push({ id: await send(body, pdf ? 'application/pdf' : 'image/jpeg', name), kind: item.kind });
 				if (!thumb && !pdf) {
-					thumb = `${folder}/thumb.jpg`;
-					await sb.storage.from('sheets').upload(thumb, await compress(file, 480, 0.7), { contentType: 'image/jpeg' });
+					progress = 'يجهّز صورة الغلاف';
+					thumb = await send(await shrink(item.file, 500, 0.7), 'image/jpeg', `${name}-cover`);
 				}
 			}
-			progress = 'حفظ البيانات...';
-			// 2. Hymn (existing or new)
-			let hymnId = target;
-			if (!hymnId) {
-				const { data, error } = await sb
-					.from('hymns')
-					.insert({ name: name.trim(), lyrics_by: lyricsBy.trim() || null, composed_by: composedBy.trim() || null })
-					.select('id')
-					.single();
-				if (error) throw error;
-				hymnId = data.id;
-			}
-			// 3. Version + pages
-			const { data: v, error: ve } = await sb
-				.from('versions')
-				.insert({ hymn_id: hymnId, key: key || null, uploader: uploader.trim() || null, notes: notes.trim() || null, thumb })
-				.select('id')
-				.single();
-			if (ve) throw ve;
-			const { error: pe } = await sb.from('pages').insert(rows.map((r) => ({ ...r, version_id: v.id })));
-			if (pe) throw pe;
-			// 4. Tags (already exist — new ones were added by the picker)
-			if (chosen.length)
-				await sb.from('hymn_tags').upsert(chosen.map((t) => ({ hymn_id: hymnId, tag_id: t.id })), { ignoreDuplicates: true });
-			goto(`/hymn/${hymnId}`);
+
+			progress = 'يحفظ الترنيمة';
+			const form = new FormData();
+			Object.entries({
+				name: name.trim(),
+				hymnId: hymnId ?? '',
+				key,
+				uploader: uploader.trim(),
+				notes: notes.trim(),
+				lyricsBy: newHymn ? lyricsBy.trim() : '',
+				composedBy: newHymn ? composedBy.trim() : '',
+				thumb,
+				files: JSON.stringify(uploaded),
+				tags: JSON.stringify(chosen)
+			}).forEach(([k, v]) => form.append(k, String(v)));
+
+			const res = await fetch('?/default', { method: 'POST', body: form });
+			const result = deserialize(await res.text());
+			if (result.type === 'redirect') return goto(result.location, { invalidateAll: true });
+			message = (result.type === 'failure' && (result.data?.message as string)) || 'تعذّر الحفظ. حاول ثانية.';
 		} catch (e) {
-			msg = 'حدث خطأ: ' + (e as Error).message;
+			message = `تعذّر الرفع: ${(e as Error).message}`;
 		}
 		busy = false;
 		progress = '';
 	}
 </script>
 
-<div class="card" style="max-width:660px;margin:auto">
-	<h1 style="margin:0 0 4px;font-size:24px">رفع ترنيمة</h1>
-	<p class="meta" style="margin:0">Upload a hymn — takes less than a minute</p>
+<div class="form">
+	<h1>رفع ترنيمة</h1>
+	<p class="muted lead">صوّر الورقة بموبايلك، واكتب الاسم. الباقي اختياري.</p>
 
-	<label for="name">اسم الترنيمة · Name</label>
-	<input id="name" bind:value={name} oninput={onName} placeholder="مثال: يا مريم البكر" autocomplete="off" />
-	{#if matches.length}
-		<div class="hint">
-			⚠ توجد ترانيم مشابهة — هل هي نفس الترنيمة؟
-			{#each matches as m}
-				<label class="opt"><input type="radio" bind:group={target} value={m.id} /> نعم، أضف كنسخة جديدة لـ <b>{m.name}</b></label>
+	{#if !data.ready}
+		<div class="warn">المكتبة لم تُربط بـ Google بعد، فلا يمكن الرفع الآن.</div>
+	{/if}
+
+	<label for="name">اسم الترنيمة</label>
+	<input id="name" type="text" bind:value={name} autocomplete="off" oninput={() => { hymnId = null; decided = false; }} />
+
+	{#if alike.length}
+		<div class="warn">
+			<p class="q">في ترانيم بنفس الاسم تقريباً. دي نسخة من واحدة منهم؟</p>
+			{#each alike as h}
+				<label class="pick">
+					<input type="radio" bind:group={hymnId} value={h.id} onchange={() => (decided = true)} />
+					أيوه، ضيفها لـ «{h.name}»
+				</label>
 			{/each}
-			<label class="opt"><input type="radio" bind:group={target} value={null} /> لا، ترنيمة جديدة مختلفة</label>
+			<label class="pick">
+				<input type="radio" bind:group={hymnId} value={null} onchange={() => (decided = true)} />
+				لأ، دي ترنيمة مختلفة
+			</label>
 		</div>
 	{/if}
 
-	<label for="key">المقام · Key</label>
+	<label for="key">المقام</label>
 	<select id="key" bind:value={key}>
-		<option value="">❓ غير معروف / Unknown</option>
+		<option value="">مش عارف المقام</option>
 		{#each KEYS as k}<option>{k}</option>{/each}
 	</select>
 
-	<p class="lbl">الوسوم · Tags</p>
-	<TagPicker bind:chosen />
+	<label for="tags">الوسوم</label>
+	<TagPicker all={data.tags} bind:chosen />
 
-	{#each sections as s}
-		<div class="section">
-			<p class="lbl" style="margin-top:0">{s.title} <span class="meta">— {s.sub} (صور أو PDF)</span></p>
+	{#each groups as g}
+		<section class="group">
+			<h2>{g.title}</h2>
+			<p class="muted hint">{g.hint}</p>
 			<div class="row">
-				<label class="btn big" style="margin:0">📷 صوّر<small>Take photo</small>
-					<input type="file" accept="image/*" capture="environment" onchange={(e) => pick(s.kind, e)} hidden />
+				<label class="btn big">
+					صوّر الورقة
+					<input type="file" accept="image/*" capture="environment" onchange={(e) => add(g.kind, e)} hidden />
 				</label>
-				<label class="btn big ghost" style="margin:0">🖼 من الجهاز<small>Images / PDF</small>
-					<input type="file" accept="image/*,application/pdf" multiple onchange={(e) => pick(s.kind, e)} hidden />
+				<label class="btn quiet big">
+					من الجهاز
+					<input type="file" accept="image/*,application/pdf" multiple onchange={(e) => add(g.kind, e)} hidden />
 				</label>
 			</div>
-			{#if files[s.kind].length}
-				<div class="files">
-					{#each files[s.kind] as f, i (f.url)}
-						<div class="f">
-							{#if f.file.type === 'application/pdf'}<div class="pdf">📄</div>{:else}<img src={f.url} alt="" />{/if}
-							<span class="n">{i + 1}</span>
-							<div class="ctl">
-								<button onclick={() => move(files[s.kind], i, -1)} title="قبل">→</button>
-								<button onclick={() => files[s.kind].splice(i, 1)} title="حذف">✕</button>
-								<button onclick={() => move(files[s.kind], i, 1)} title="بعد">←</button>
-							</div>
-						</div>
+
+			{#if sheets[g.kind].length}
+				<ul class="thumbs">
+					{#each sheets[g.kind] as s, i (s.preview)}
+						<li>
+							{#if s.file.type === 'application/pdf'}
+								<span class="pdf">PDF</span>
+							{:else}
+								<img src={s.preview} alt="" />
+							{/if}
+							<span class="no">{i + 1}</span>
+							<span class="tools">
+								<button type="button" onclick={() => shift(sheets[g.kind], i, -1)} aria-label="قبل">‹</button>
+								<button type="button" onclick={() => sheets[g.kind].splice(i, 1)} aria-label="حذف">×</button>
+								<button type="button" onclick={() => shift(sheets[g.kind], i, 1)} aria-label="بعد">›</button>
+							</span>
+						</li>
 					{/each}
-				</div>
+				</ul>
 			{/if}
-		</div>
+		</section>
 	{/each}
 
-	{#if !target}
-		<div class="section credits">
-			<p class="lbl" style="margin-top:0">✍ من كنيستنا؟ · By our church? <span class="meta">(اختياري)</span></p>
-			<p class="meta" style="margin:0 0 6px">لو الترنيمة من تأليف أو تلحين أحد من الكنيسة — تقديراً لتعبهم 🙏</p>
-			<label for="lyr" style="margin-top:6px">كلمات · Lyrics by</label>
-			<input id="lyr" bind:value={lyricsBy} placeholder="مثال: مينا جرجس، ماريا عادل" />
-			<label for="comp">ألحان · Composed by</label>
-			<input id="comp" bind:value={composedBy} placeholder="مثال: بيشوي فايز" />
-		</div>
+	{#if newHymn}
+		<section class="group credit">
+			<h2>من كنيستنا؟</h2>
+			<p class="muted hint">لو الكلمات أو الألحان من خدام الكنيسة، اكتب أسماءهم ليظهروا على الترنيمة.</p>
+			<label for="lyr">كلمات</label>
+			<input id="lyr" type="text" bind:value={lyricsBy} />
+			<label for="comp">ألحان</label>
+			<input id="comp" type="text" bind:value={composedBy} />
+		</section>
 	{/if}
 
-	<label for="who">اسمك · Your name <span class="meta">(اختياري)</span></label>
-	<input id="who" bind:value={uploader} placeholder="مثال: مينا" />
-	<label for="notes">ملاحظات · Notes <span class="meta">(اختياري)</span></label>
-	<input id="notes" bind:value={notes} placeholder="مثال: كابو على 2" />
+	<label for="who">اسمك</label>
+	<input id="who" type="text" bind:value={uploader} placeholder="اختياري" />
 
-	{#if msg}<p class="error">{msg}</p>{/if}
-	<button class="btn" style="margin-top:20px;width:100%;padding:16px;font-size:18px" onclick={submit} disabled={busy}>
-		{busy ? progress : '⬆ نشر · Publish'}
-	</button>
+	<label for="notes">ملاحظات</label>
+	<input id="notes" type="text" bind:value={notes} placeholder="اختياري — مثلاً: كابو على 2" />
+
+	{#if message}<p class="bad">{message}</p>{/if}
+	<button class="btn block" onclick={publish} disabled={busy || !data.ready}>{busy ? progress : 'انشر الترنيمة'}</button>
 </div>
 
 <style>
-	.lbl { font-weight: 600; margin: 16px 0 6px; }
-	.section { margin-top: 18px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: #fafbff; }
-	.credits { background: #fffdf5; border-color: #f3e3b3; }
-	.opt { font-weight: 400; display: flex; gap: 8px; align-items: center; margin: 6px 0 0; }
-	.opt input { width: auto; }
-	.big small { font-size: 12px; opacity: .8; font-weight: 400; }
-	.files { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
-	.f { position: relative; width: 100px; height: 134px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #fff; }
-	.f img { width: 100%; height: 100%; object-fit: cover; }
-	.pdf { display: flex; align-items: center; justify-content: center; height: 100%; font-size: 36px; }
-	.n { position: absolute; top: 4px; inset-inline-start: 4px; background: var(--accent); color: #fff; border-radius: 6px; padding: 0 7px; font-size: 12px; }
-	.ctl { position: absolute; bottom: 0; inset-inline: 0; display: flex; background: #0f172acc; }
-	.ctl button { flex: 1; background: none; border: 0; color: #fff; padding: 6px 0; cursor: pointer; font-size: 14px; }
+	.form { max-width: 620px; margin: 0 auto; }
+	.lead { margin: 4px 0 0; }
+	.q { margin: 0 0 6px; font-weight: 500; }
+	.pick { display: flex; gap: 8px; align-items: center; margin: 0; font-weight: 400; color: var(--ink); font-size: 0.92rem; }
+	.pick input { width: auto; }
+	.group { margin-top: 24px; padding: 16px; border: 1px solid var(--rule); border-radius: 14px; background: var(--card); }
+	.group h2 { font-size: 1.05rem; }
+	.credit { background: #fdfaf2; border-color: #ecdfc4; }
+	.hint { margin: 2px 0 12px; }
+	.big { flex: 1; padding: 16px; }
+	.thumbs { list-style: none; display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 0; padding: 0; }
+	.thumbs li {
+		position: relative;
+		width: 96px;
+		aspect-ratio: 3 / 4;
+		border: 1px solid var(--rule);
+		border-radius: 3px;
+		overflow: hidden;
+		background: var(--card);
+	}
+	.thumbs img { width: 100%; height: 100%; object-fit: cover; }
+	.pdf { display: grid; place-items: center; height: 100%; font-size: 0.85rem; color: var(--ink-soft); }
+	.no { position: absolute; top: 4px; inset-inline-start: 4px; background: var(--ink); color: #fff; border-radius: 5px; padding: 0 6px; font-size: 0.75rem; }
+	.tools { position: absolute; inset-block-end: 0; inset-inline: 0; display: flex; background: rgb(36 31 27 / 0.82); }
+	.tools button { flex: 1; border: 0; background: none; color: #fff; padding: 5px 0; cursor: pointer; font-size: 1rem; line-height: 1; }
 </style>

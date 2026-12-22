@@ -1,259 +1,228 @@
 <script lang="ts">
-	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
-	import { sb, fileUrl, deleteVersion } from '$lib/supabase';
-	import { auth } from '$lib/auth.svelte';
-	import { KEYS } from '$lib/util';
+	import { enhance } from '$app/forms';
+	import { KEYS } from '$lib/text';
 	import TagPicker from '$lib/TagPicker.svelte';
 
-	type Page = { id: number; path: string; position: number; kind: 'chords' | 'melody' };
-	type Version = { id: number; key: string | null; uploader: string | null; notes: string | null; created_at: string; pages: Page[] };
-	type Hymn = {
-		id: number; name: string; lyrics_by: string | null; composed_by: string | null; versions: Version[];
-		hymn_tags: { approved: boolean; tags: { id: number; name: string; approved: boolean } }[];
-	};
+	let { data } = $props();
+	const admin = $derived(data.admin);
 
-	let hymn = $state<Hymn | null>(null);
-	let err = $state('');
-	let viewer = $state<{ pages: Page[]; i: number } | null>(null);
-	let wake: WakeLockSentinel | null = null;
-
-	const id = $derived(Number(page.params.id));
-	$effect(() => {
-		load(id);
-	});
-
-	async function load(id: number) {
-		const { data, error } = await sb
-			.from('hymns')
-			.select('id,name,lyrics_by,composed_by,versions(id,key,uploader,notes,created_at,pages(id,path,position,kind)),hymn_tags(approved,tags(id,name,approved))')
-			.eq('id', id)
-			.single();
-		if (error) return (err = error.message);
-		data.versions.sort((a: Version, b: Version) => a.created_at.localeCompare(b.created_at));
-		data.versions.forEach((v: Version) => v.pages.sort((a, b) => a.position - b.position));
-		hymn = data as unknown as Hymn;
-	}
-
-	const isPdf = (p: Page) => p.path.endsWith('.pdf');
-
-	async function open(pages: Page[], i: number) {
-		viewer = { pages: pages.filter((p) => !isPdf(p)), i };
-		try { wake = await navigator.wakeLock?.request('screen'); } catch {}
-	}
-	function close() {
-		viewer = null;
-		wake?.release();
-	}
-	function step(d: number) {
-		if (viewer) viewer.i = Math.max(0, Math.min(viewer.pages.length - 1, viewer.i + d));
-	}
-	let touchX = 0;
-
-	// Admin actions
-	async function rename() {
-		const name = prompt('الاسم الجديد', hymn!.name);
-		if (name?.trim()) { await sb.from('hymns').update({ name: name.trim() }).eq('id', id); load(id); }
-	}
-	// Anyone can add tags to an existing hymn. Once approval is switched on,
-	// a database trigger marks non-admin additions as pending.
 	let adding = $state(false);
-	let newTags = $state<{ id: number; name: string; approved?: boolean }[]>([]);
-	let saving = $state(false);
-	let addMsg = $state('');
+	let fresh = $state<{ id?: number; name: string }[]>([]);
+	let editing = $state(false);
 
-	async function saveTags() {
-		if (!newTags.length) return (adding = false);
-		saving = true;
-		let by = '';
-		try { by = localStorage.getItem('uploader') ?? ''; } catch {}
-		const { error } = await sb
-			.from('hymn_tags')
-			.upsert(newTags.map((t) => ({ hymn_id: id, tag_id: t.id, added_by: by || null })), { ignoreDuplicates: true });
-		saving = false;
-		if (error) return (addMsg = error.message);
-		addMsg = '';
-		newTags = [];
-		adding = false;
-		load(id);
-	}
+	// Full-screen reading: one page at a time, screen kept awake.
+	let reading = $state<{ pages: string[]; at: number } | null>(null);
+	let lock: WakeLockSentinel | null = null;
+	let touch = 0;
 
-	async function editCredits() {
-		const lyrics_by = prompt('كلمات · Lyrics by (اتركه فارغاً للحذف)', hymn!.lyrics_by ?? '');
-		if (lyrics_by === null) return;
-		const composed_by = prompt('ألحان · Composed by (اتركه فارغاً للحذف)', hymn!.composed_by ?? '');
-		if (composed_by === null) return;
-		await sb.from('hymns').update({ lyrics_by: lyrics_by.trim() || null, composed_by: composed_by.trim() || null }).eq('id', id);
-		load(id);
+	async function read(pages: string[], at: number) {
+		reading = { pages, at };
+		try { lock = (await navigator.wakeLock?.request('screen')) ?? null; } catch { /* unsupported */ }
 	}
-	const groups = [
-		{ kind: 'chords', title: '🎸 الكوردات · Chords' },
-		{ kind: 'melody', title: '🎼 اللحن · Melody' }
-	] as const;
-	async function setKey(v: Version, key: string) {
-		await sb.from('versions').update({ key: key || null }).eq('id', v.id);
-		v.key = key || null;
+	function stop() { reading = null; lock?.release(); lock = null; }
+	function step(by: number) {
+		if (reading) reading.at = Math.max(0, Math.min(reading.pages.length - 1, reading.at + by));
 	}
-	async function delVersion(v: Version) {
-		if (!confirm('حذف هذه النسخة نهائياً؟')) return;
-		await deleteVersion(v.id);
-		load(id);
-	}
-	async function delHymn() {
-		if (!confirm('حذف الترنيمة وكل نسخها نهائياً؟')) return;
-		for (const v of hymn!.versions) await deleteVersion(v.id);
-		await sb.from('hymns').delete().eq('id', id);
-		goto('/');
-	}
-	async function removeTag(tagId: number) {
-		await sb.from('hymn_tags').delete().eq('hymn_id', id).eq('tag_id', tagId);
-		load(id);
-	}
+	const credit = $derived([data.hymn.lyricsBy, data.hymn.composedBy].filter(Boolean).length > 0);
 </script>
 
 <svelte:window
 	onkeydown={(e) => {
-		if (!viewer) return;
-		if (e.key === 'Escape') close();
-		// RTL: left arrow = next page
+		if (!reading) return;
+		if (e.key === 'Escape') stop();
 		if (e.key === 'ArrowLeft') step(1);
 		if (e.key === 'ArrowRight') step(-1);
 	}}
 />
 
-<a class="btn ghost sm" href="/">→ رجوع</a>
+<a class="back" href="/">المكتبة</a>
 
-{#if err}
-	<p class="error">{err}</p>
-{:else if hymn}
-	<div class="row" style="margin:16px 0 4px">
-		<h1 style="margin:0">{hymn.name}</h1>
-		{#if auth.admin}
-			<button class="btn ghost sm" onclick={rename}>✏ تعديل الاسم</button>
-			<button class="btn danger sm" onclick={delHymn}>🗑 حذف الترنيمة</button>
-		{/if}
-	</div>
-	<div class="row" style="gap:4px">
-		{#each hymn.hymn_tags as ht}
-			<span class="tag" class:pending={!ht.approved || !ht.tags.approved} title={ht.approved ? '' : 'بانتظار موافقة المشرف'}>
-				{ht.tags.name}{#if !ht.approved}<span class="meta"> ⏳</span>{/if}
-				{#if auth.admin}<button class="x" onclick={() => removeTag(ht.tags.id)}>✕</button>{/if}
-			</span>
-		{/each}
-		{#if !adding}
-			<button class="btn ghost sm" onclick={() => (adding = true)}>+ إضافة وسوم</button>
-		{/if}
-	</div>
-
-	{#if adding}
-		<div class="card" style="margin-top:10px;padding:14px">
-			<p class="meta" style="margin:0 0 8px">اختر وسوم لإضافتها لهذه الترنيمة</p>
-			<TagPicker bind:chosen={newTags} />
-			{#if addMsg}<p class="error">{addMsg}</p>{/if}
-			<div class="row" style="margin-top:10px">
-				<button class="btn" onclick={saveTags} disabled={saving}>{saving ? '...' : '✓ حفظ'}</button>
-				<button class="btn ghost" onclick={() => ((adding = false), (newTags = []))}>إلغاء</button>
-			</div>
+{#if editing}
+	<form class="panel edit" method="POST" action="?/details" use:enhance={() => ({ result }) => (editing = false, location.reload())}>
+		<label for="n">اسم الترنيمة</label>
+		<input id="n" name="name" type="text" value={data.hymn.name} />
+		<label for="l">كلمات</label>
+		<input id="l" name="lyricsBy" type="text" value={data.hymn.lyricsBy} />
+		<label for="c">ألحان</label>
+		<input id="c" name="composedBy" type="text" value={data.hymn.composedBy} />
+		<div class="row space">
+			<button class="btn">احفظ</button>
+			<button class="btn quiet" type="button" onclick={() => (editing = false)}>إلغاء</button>
 		</div>
-	{/if}
-
-	{#if hymn.lyrics_by || hymn.composed_by}
-		<div class="credits">
-			<span class="heart">🙏</span>
-			<div>
-				{#if hymn.lyrics_by}<div>✍ كلمات: <b>{hymn.lyrics_by}</b></div>{/if}
-				{#if hymn.composed_by}<div>🎵 ألحان: <b>{hymn.composed_by}</b></div>{/if}
-				<div class="meta">من خدام كنيستنا — شكراً لتعبكم</div>
-			</div>
-			{#if auth.admin}<button class="btn ghost sm" style="margin-inline-start:auto" onclick={editCredits}>✏</button>{/if}
-		</div>
-	{:else if auth.admin}
-		<button class="btn ghost sm" style="margin-top:10px" onclick={editCredits}>+ إضافة المؤلف / الملحن</button>
-	{/if}
-
-	{#each hymn.versions as v, n (v.id)}
-		<div class="card" style="margin-top:16px">
-			<div class="row">
-				<b>النسخة {n + 1}</b>
-				{#if auth.admin}
-					<select value={v.key ?? ''} onchange={(e) => setKey(v, e.currentTarget.value)} style="width:auto;padding:4px 8px">
-						<option value="">❓ غير معروف</option>
-						{#each KEYS as k}<option>{k}</option>{/each}
-					</select>
-				{:else}
-					<span class="key" class:unknown={!v.key}>{v.key ?? '❓ Key غير معروف'}</span>
-				{/if}
-				{#if v.uploader}<span class="meta">رفعها {v.uploader}</span>{/if}
-				<span style="margin-inline-start:auto"></span>
-				{#if v.pages.some((p) => !isPdf(p))}
-					<button class="btn gold sm" onclick={() => open(v.pages, 0)}>⛶ عرض كامل</button>
-				{/if}
-				{#if auth.admin}<button class="btn danger sm" onclick={() => delVersion(v)}>🗑</button>{/if}
-			</div>
-			{#if v.notes}<p class="meta">{v.notes}</p>{/if}
-			{#each groups as g}
-				{@const list = v.pages.filter((p) => (p.kind ?? 'chords') === g.kind)}
-				{#if list.length}
-					<p class="group">{g.title}</p>
-					<div class="pages">
-						{#each list as p, i (p.id)}
-							{#if isPdf(p)}
-								<a class="pg pdf" href={fileUrl(p.path)} target="_blank">📄 PDF</a>
-							{:else}
-								<button class="pg" onclick={() => open(list, list.filter((x) => !isPdf(x)).indexOf(p))}>
-									<img src={fileUrl(p.path)} alt="ورقة {i + 1}" loading="lazy" />
-								</button>
-							{/if}
-						{/each}
-					</div>
-				{/if}
-			{/each}
-		</div>
-	{/each}
-
-	<a class="btn" style="margin-top:18px" href="/upload?hymn={hymn.id}">+ إضافة نسخة جديدة</a>
+	</form>
 {:else}
-	<p class="meta">جارِ التحميل...</p>
+	<div class="head">
+		<h1>{data.hymn.name}</h1>
+		{#if admin}
+			<div class="row">
+				<button class="btn quiet small" onclick={() => (editing = true)}>تعديل</button>
+				<form method="POST" action="?/dropHymn" use:enhance>
+					<button class="btn danger small" onclick={(e) => !confirm('حذف الترنيمة وكل نسخها نهائياً؟') && e.preventDefault()}>
+						حذف
+					</button>
+				</form>
+			</div>
+		{/if}
+	</div>
 {/if}
 
-{#if viewer}
+{#if credit}
+	<p class="credit">
+		{#if data.hymn.lyricsBy}<span>كلمات: <strong>{data.hymn.lyricsBy}</strong></span>{/if}
+		{#if data.hymn.composedBy}<span>ألحان: <strong>{data.hymn.composedBy}</strong></span>{/if}
+		<span class="muted">من خدام كنيستنا</span>
+	</p>
+{/if}
+
+<div class="marks">
+	{#each data.marks as m (m.id)}
+		<span class="chip" class:waiting={!m.approved} title={m.approved ? '' : 'بانتظار موافقة المشرف'}>
+			{m.name}{#if !m.approved}<span class="muted"> · بانتظار</span>{/if}
+			{#if admin}
+				<form method="POST" action="?/untag" use:enhance>
+					<input type="hidden" name="tagId" value={m.id} />
+					<button class="drop" aria-label="إزالة {m.name}">×</button>
+				</form>
+			{/if}
+		</span>
+	{/each}
+	{#if !adding}
+		<button class="chip" onclick={() => (adding = true)}>+ وسم</button>
+	{/if}
+</div>
+
+{#if adding}
+	<form
+		class="panel addtags"
+		method="POST"
+		action="?/tags"
+		use:enhance={() => ({ result }) => { adding = false; fresh = []; if (result.type === 'success') location.reload(); }}
+	>
+		<input type="hidden" name="tags" value={JSON.stringify(fresh)} />
+		<TagPicker all={data.allTags} bind:chosen={fresh} />
+		<div class="row space">
+			<button class="btn" disabled={!fresh.length}>أضف</button>
+			<button class="btn quiet" type="button" onclick={() => (adding = false, (fresh = []))}>إلغاء</button>
+		</div>
+	</form>
+{/if}
+
+{#each data.versions as v, n (v.id)}
+	<section class="version">
+		<div class="row vhead">
+			<h2>{data.versions.length > 1 ? `نسخة ${n + 1}` : 'الورق'}</h2>
+			{#if admin}
+				<form method="POST" action="?/key" use:enhance={() => () => location.reload()}>
+					<input type="hidden" name="versionId" value={v.id} />
+					<select name="key" value={v.key} onchange={(e) => e.currentTarget.form?.requestSubmit()} aria-label="المقام">
+						<option value="">مقام غير معروف</option>
+						{#each KEYS as k}<option>{k}</option>{/each}
+					</select>
+				</form>
+			{:else}
+				<span class="key" class:none={!v.key}>{v.key || 'مقام غير معروف'}</span>
+			{/if}
+			{#if v.uploader}<span class="muted">رفعها {v.uploader}</span>{/if}
+			<span class="grow"></span>
+			{#if admin}
+				<form method="POST" action="?/dropVersion" use:enhance>
+					<input type="hidden" name="versionId" value={v.id} />
+					<button class="btn danger small" onclick={(e) => !confirm('حذف هذه النسخة؟') && e.preventDefault()}>حذف</button>
+				</form>
+			{/if}
+		</div>
+		{#if v.notes}<p class="muted">{v.notes}</p>{/if}
+
+		{#each [{ list: v.chords, label: 'الكوردات' }, { list: v.melody, label: 'اللحن' }] as part}
+			{#if part.list.length}
+				<h3 class="part">{part.label}</h3>
+				<ul class="pages">
+					{#each part.list as id, i (id)}
+						<li>
+							<button class="page" onclick={() => read(part.list, i)}>
+								<img src="/file/{id}" alt="{part.label} — ورقة {i + 1}" loading="lazy" />
+							</button>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		{/each}
+	</section>
+{/each}
+
+<a class="btn quiet more" href="/upload?hymn={data.hymn.id}">أضف نسخة أخرى لهذه الترنيمة</a>
+
+{#if reading}
 	<div
-		class="viewer"
-		role="dialog"
-		tabindex="-1"
-		ontouchstart={(e) => (touchX = e.touches[0].clientX)}
+		class="reader"
+		role="group"
+		aria-label="عرض الورق"
+		ontouchstart={(e) => (touch = e.touches[0].clientX)}
 		ontouchend={(e) => {
-			const dx = e.changedTouches[0].clientX - touchX;
+			const dx = e.changedTouches[0].clientX - touch;
 			if (Math.abs(dx) > 50) step(dx > 0 ? 1 : -1);
 		}}
 	>
-		<img src={fileUrl(viewer.pages[viewer.i].path)} alt="" />
+		<img src="/file/{reading.pages[reading.at]}" alt="" />
 		<div class="bar">
-			<button class="btn ghost sm" onclick={() => step(-1)} disabled={viewer.i === 0}>→</button>
-			<span>{viewer.i + 1} / {viewer.pages.length}</span>
-			<button class="btn ghost sm" onclick={() => step(1)} disabled={viewer.i === viewer.pages.length - 1}>←</button>
-			<button class="btn gold sm" onclick={close}>✕ إغلاق</button>
+			<button class="btn quiet small" onclick={() => step(-1)} disabled={reading.at === 0}>السابقة</button>
+			<span>{reading.at + 1} / {reading.pages.length}</span>
+			<button class="btn quiet small" onclick={() => step(1)} disabled={reading.at === reading.pages.length - 1}>التالية</button>
+			<button class="btn small" onclick={stop}>إغلاق</button>
 		</div>
 	</div>
 {/if}
 
 <style>
-	.pages { display: flex; gap: 12px; flex-wrap: wrap; }
-	.group { font-weight: 700; margin: 16px 0 8px; color: var(--accent); }
-	.credits {
-		display: flex; gap: 12px; align-items: center; margin-top: 14px; padding: 14px 16px; border-radius: 14px;
-		background: linear-gradient(135deg, #fffbeb, #fdf6e3); border: 1px solid #f3e3b3;
+	.back { color: var(--ink-soft); font-size: 0.9rem; }
+	.head { display: flex; gap: 14px; align-items: flex-start; margin: 10px 0 8px; flex-wrap: wrap; }
+	.head h1 { flex: 1; min-width: 50%; }
+	.edit { margin-top: 10px; }
+	.space { margin-top: 16px; }
+	.credit {
+		display: flex;
+		gap: 14px;
+		flex-wrap: wrap;
+		background: #fdfaf2;
+		border: 1px solid #ecdfc4;
+		border-inline-start: 3px solid var(--gold);
+		border-radius: 10px;
+		padding: 10px 14px;
+		margin: 0 0 12px;
+		font-size: 0.92rem;
 	}
-	.heart { font-size: 28px; }
-	.x { background: none; border: 0; padding: 0 2px; font: inherit; color: inherit; cursor: pointer; opacity: .7; }
-	.pg {
-		width: 150px; height: 200px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
-		padding: 0; background: #fff; cursor: zoom-in; box-shadow: var(--sh); transition: .2s;
-		display: flex; align-items: center; justify-content: center; font-size: 20px;
+	.marks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+	.marks form { display: contents; }
+	.addtags { margin-top: 12px; }
+	.version { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--rule); }
+	.vhead h2 { font-size: 1.05rem; }
+	.vhead select { width: auto; padding: 5px 10px; font-size: 0.88rem; }
+	.grow { flex: 1; }
+	.part { font-size: 0.9rem; color: var(--ink-soft); font-family: var(--ui); font-weight: 500; margin: 16px 0 8px; }
+	.pages { list-style: none; display: flex; flex-wrap: wrap; gap: 12px; margin: 0; padding: 0; }
+	.page {
+		width: 150px;
+		aspect-ratio: 3 / 4;
+		padding: 0;
+		border: 1px solid var(--rule);
+		border-radius: 3px;
+		background: var(--card);
+		box-shadow: var(--sheet-shadow);
+		overflow: hidden;
+		cursor: zoom-in;
 	}
-	.pg:hover { transform: scale(1.04); }
-	.pg img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
-	.viewer { position: fixed; inset: 0; z-index: 50; background: #0f172a; display: flex; flex-direction: column; }
-	.viewer img { flex: 1; min-height: 0; object-fit: contain; background: #fff; width: 100%; }
-	.bar { display: flex; gap: 12px; justify-content: center; align-items: center; padding: 10px; color: #fff; }
+	.page img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; }
+	.more { margin-top: 26px; }
+	.reader { position: fixed; inset: 0; z-index: 60; background: var(--ink); display: flex; flex-direction: column; }
+	.reader img { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #fff; }
+	.bar {
+		display: flex;
+		gap: 10px;
+		align-items: center;
+		justify-content: center;
+		padding: 10px;
+		padding-bottom: max(10px, env(safe-area-inset-bottom));
+		color: #f6f1e8;
+		font-size: 0.9rem;
+	}
 </style>

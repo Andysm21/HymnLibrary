@@ -1,65 +1,29 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { sb } from '$lib/supabase';
-	import { norm } from '$lib/util';
+	import { normalize, similarity } from '$lib/text';
 
-	type Tag = { id: number; name: string; approved?: boolean };
-	let { chosen = $bindable([]) }: { chosen: Tag[] } = $props();
+	type Tag = { id?: number; name: string; approved?: boolean };
+	let { all = [], chosen = $bindable([]) }: { all: Tag[]; chosen: Tag[] } = $props();
 
-	let all = $state<Tag[]>([]);
-	let q = $state('');
+	let typed = $state('');
 	let open = $state(false);
-	let similar = $state<Tag[]>([]);
-	let checking = $state(false);
-	let adding = $state(false);
-	let err = $state('');
-	let timer: ReturnType<typeof setTimeout>;
 
-	onMount(async () => {
-		const { data } = await sb.from('tags').select('id,name,approved').order('name');
-		all = data ?? [];
-	});
+	const free = $derived(all.filter((t) => !chosen.some((c) => normalize(c.name) === normalize(t.name))));
+	const matches = $derived(typed.trim() ? free.filter((t) => normalize(t.name).includes(normalize(typed))) : free);
+	// Nothing contains the text: offer the closest spellings before making a new tag.
+	const close = $derived(
+		typed.trim() && !matches.length
+			? free
+					.map((t) => ({ t, score: similarity(t.name, typed) }))
+					.filter((x) => x.score > 0.45)
+					.sort((a, b) => b.score - a.score)
+					.slice(0, 4)
+					.map((x) => x.t)
+			: []
+	);
 
-	const available = $derived(all.filter((t) => !chosen.some((c) => c.id === t.id)));
-	const filtered = $derived(q.trim() ? available.filter((t) => norm(t.name).includes(norm(q))) : available);
-	const exact = $derived(all.some((t) => norm(t.name) === norm(q)));
-
-	// Nothing contains the text → ask the database for similar spellings.
-	$effect(() => {
-		const text = q.trim();
-		clearTimeout(timer);
-		similar = [];
-		if (!text || filtered.length) return;
-		checking = true;
-		timer = setTimeout(async () => {
-			const { data } = await sb.rpc('similar_tags', { q: text });
-			similar = (data ?? []).filter((s: Tag) => !chosen.some((c) => c.id === s.id));
-			checking = false;
-		}, 250);
-	});
-
-	function pick(t: Tag) {
+	function take(t: Tag) {
 		chosen.push(t);
-		q = '';
-		err = '';
-	}
-
-	async function addNew() {
-		const name = q.trim();
-		if (!name || exact) return;
-		adding = true;
-		const { data, error } = await sb.from('tags').insert({ name }).select('id,name,approved').single();
-		adding = false;
-		if (error) return (err = error.message);
-		all.push(data);
-		pick(data);
-	}
-
-	function onKey(e: KeyboardEvent) {
-		if (e.key === 'Escape') open = false;
-		if (e.key !== 'Enter') return;
-		e.preventDefault();
-		if (filtered[0]) pick(filtered[0]);
+		typed = '';
 	}
 </script>
 
@@ -70,69 +34,91 @@
 		if (!e.currentTarget.contains(e.relatedTarget as Node)) open = false;
 	}}
 >
-	<div class="box" class:open>
-		{#each chosen as t, i (t.id)}
-			<span class="tag on" class:pending={t.approved === false}>
-				{t.name}
-				<button type="button" class="x" title="حذف" onclick={() => chosen.splice(i, 1)}>✕</button>
+	<div class="field" class:open>
+		{#each chosen as t, i (t.name)}
+			<span class="chip on">
+				{t.name}{t.id ? '' : ' (جديد)'}
+				<button type="button" class="drop" aria-label="إزالة {t.name}" onclick={() => chosen.splice(i, 1)}>×</button>
 			</span>
 		{/each}
-		<input bind:value={q} onkeydown={onKey} placeholder={chosen.length ? 'أضف وسم...' : '🔍 اختر أو ابحث عن وسم...'} autocomplete="off" />
-		<span class="caret">▾</span>
+		<input
+			bind:value={typed}
+			placeholder={chosen.length ? 'أضف وسم' : 'اختر وسم أو ابحث'}
+			autocomplete="off"
+			onkeydown={(e) => {
+				if (e.key === 'Enter' && matches[0]) { e.preventDefault(); take(matches[0]); }
+				if (e.key === 'Escape') open = false;
+			}}
+		/>
 	</div>
 
 	{#if open}
-		<div class="menu">
-			{#each filtered as t (t.id)}
-				<button type="button" class="item" onclick={() => pick(t)}>
-					{t.name}{#if t.approved === false}<span class="meta"> · جديد</span>{/if}
+		<div class="list">
+			{#each matches as t (t.name)}
+				<button type="button" class="line" onclick={() => take(t)}>
+					{t.name}{#if t.approved === false}<span class="muted"> · بانتظار الموافقة</span>{/if}
 				</button>
 			{/each}
 
-			{#if q.trim() && !filtered.length}
-				{#if checking}
-					<p class="meta pad">...</p>
-				{:else if similar.length}
-					<p class="meta pad">لا يوجد «{q.trim()}» — هل تقصد:</p>
-					{#each similar as t (t.id)}
-						<button type="button" class="item" onclick={() => pick(t)}>{t.name}</button>
+			{#if typed.trim() && !matches.length}
+				{#if close.length}
+					<p class="muted note">لا يوجد «{typed.trim()}». هل تقصد:</p>
+					{#each close as t (t.name)}
+						<button type="button" class="line" onclick={() => take(t)}>{t.name}</button>
 					{/each}
-					<button type="button" class="item add" onclick={addNew} disabled={adding}>+ لا، أضف «{q.trim()}» كوسم جديد</button>
-				{:else}
-					<div class="pad prompt">
-						<p style="margin:0 0 8px">الوسم «<b>{q.trim()}</b>» غير موجود. هل تريد إضافته؟</p>
-						<button type="button" class="btn sm" onclick={addNew} disabled={adding}>✓ نعم، أضف الوسم</button>
-						<button type="button" class="btn ghost sm" onclick={() => (q = '')}>إلغاء</button>
-					</div>
 				{/if}
-			{:else if !filtered.length}
-				<p class="meta pad">تم اختيار كل الوسوم</p>
+				<div class="make">
+					<p>الوسم «<strong>{typed.trim()}</strong>» غير موجود.</p>
+					<button type="button" class="btn small" onclick={() => take({ name: typed.trim() })}>أضف وسم جديد</button>
+				</div>
+			{:else if !matches.length}
+				<p class="muted note">تم اختيار كل الوسوم.</p>
 			{/if}
-			{#if err}<p class="error pad">{err}</p>{/if}
 		</div>
 	{/if}
 </div>
 
 <style>
 	.picker { position: relative; }
-	.box {
-		display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 48px; padding: 4px 8px;
-		border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: text;
+	.field {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 5px;
+		align-items: center;
+		min-height: 48px;
+		padding: 6px 10px;
+		background: var(--card);
+		border: 1px solid var(--rule);
+		border-radius: 10px;
 	}
-	.box.open { border-color: var(--accent2); box-shadow: 0 0 0 4px #d4a73c33; }
-	.box input { flex: 1; min-width: 140px; border: 0; box-shadow: none; padding: 8px 4px; }
-	.caret { color: var(--mute); padding: 0 4px; }
-	.x { background: none; border: 0; padding: 0 2px; cursor: pointer; font: inherit; color: inherit; opacity: .7; }
-	.menu {
-		position: absolute; inset-inline: 0; top: calc(100% + 6px); z-index: 20; max-height: 280px; overflow-y: auto;
-		background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 14px 34px #0f172a26; padding: 6px;
+	.field.open { border-color: var(--ochre); box-shadow: 0 0 0 3px rgb(176 57 43 / 0.14); }
+	.field input { flex: 1; min-width: 130px; border: 0; padding: 6px 2px; background: none; }
+	.field input:focus { box-shadow: none; }
+	.list {
+		position: absolute;
+		inset-inline: 0;
+		top: calc(100% + 6px);
+		z-index: 20;
+		max-height: 270px;
+		overflow-y: auto;
+		background: var(--card);
+		border: 1px solid var(--rule);
+		border-radius: 12px;
+		box-shadow: 0 12px 30px -12px rgb(36 31 27 / 0.35);
+		padding: 5px;
 	}
-	.item {
-		display: block; width: 100%; text-align: start; background: none; border: 0; padding: 10px 12px;
-		border-radius: 8px; font: inherit; cursor: pointer;
+	.line {
+		display: block;
+		width: 100%;
+		text-align: start;
+		padding: 10px 12px;
+		border: 0;
+		border-radius: 8px;
+		background: none;
+		cursor: pointer;
 	}
-	.item:hover { background: #eef2ff; }
-	.item.add { color: #9a3412; font-weight: 600; }
-	.pad { padding: 8px 12px; margin: 0; }
-	.prompt { background: #fffbeb; border-radius: 8px; }
+	.line:hover { background: #f4f0e9; }
+	.note { padding: 8px 12px; margin: 0; }
+	.make { padding: 10px 12px; background: #fdf8ea; border-radius: 8px; display: grid; gap: 8px; justify-items: start; }
+	.make p { margin: 0; font-size: 0.92rem; }
 </style>
