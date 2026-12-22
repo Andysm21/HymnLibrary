@@ -1,23 +1,22 @@
 // One-time setup: sign in to the church Google account, then create the Drive
 // folder and the spreadsheet the site uses. Prints the values for app/.env.
 import { createServer } from 'node:http';
-import { createInterface } from 'node:readline/promises';
 import { writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { SCOPES, TABS, env, api } from './google.mjs';
 
 const PORT = 5899;
 const REDIRECT = `http://localhost:${PORT}/oauth`;
-const ask = async (q, fallback = '') => {
-	const rl = createInterface({ input: process.stdin, output: process.stdout });
-	const a = (await rl.question(fallback ? `${q} [${fallback}] ` : `${q} `)).trim();
-	rl.close();
-	return a || fallback;
-};
+
+// Nothing is typed at the terminal: values come from app/.env or from flags.
+const flag = (name, fallback = '') =>
+	process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
+const strong = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 const e = env();
-const clientId = await ask('Google client ID:', e.GOOGLE_CLIENT_ID ?? '');
-const clientSecret = await ask('Google client secret:', e.GOOGLE_CLIENT_SECRET ?? '');
-if (!clientId || !clientSecret) throw new Error('Both the client ID and secret are needed.');
+const clientId = flag('client-id', e.GOOGLE_CLIENT_ID ?? '');
+const clientSecret = flag('client-secret', e.GOOGLE_CLIENT_SECRET ?? '');
+if (!clientId || !clientSecret)
+	throw new Error('Put GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in app/.env, or pass --client-id= and --client-secret=.');
 
 const url =
 	'https://accounts.google.com/o/oauth2/v2/auth?' +
@@ -84,17 +83,16 @@ await api(token, `https://sheets.googleapis.com/v4/spreadsheets/${sheet.spreadsh
 // Keep the spreadsheet beside the sheets in the same folder.
 await api(token, `https://www.googleapis.com/drive/v3/files/${sheet.spreadsheetId}?addParents=${folder.id}&fields=id`, { method: 'PATCH' });
 
-const secret = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, '0')).join('');
-const password = await ask('Choose the admin password:', '');
+const password = flag('password', e.ADMIN_PASSWORD || `hymns-${strong(5)}`);
 const lines = {
 	GOOGLE_CLIENT_ID: clientId,
 	GOOGLE_CLIENT_SECRET: clientSecret,
 	GOOGLE_REFRESH_TOKEN: tokens.refresh_token,
 	DRIVE_FOLDER_ID: folder.id,
 	SHEET_ID: sheet.spreadsheetId,
-	ADMIN_USER: await ask('Choose the admin username:', 'admin'),
+	ADMIN_USER: flag('user', e.ADMIN_USER || 'admin'),
 	ADMIN_PASSWORD: password,
-	SESSION_SECRET: secret
+	SESSION_SECRET: e.SESSION_SECRET || strong(24)
 };
 
 const path = 'app/.env';
@@ -106,4 +104,6 @@ writeFileSync(path, [...keep, ...Object.entries(lines).map(([k, v]) => `${k}=${v
 console.log(`\nDone. Written to ${path}.`);
 console.log(`Drive folder: https://drive.google.com/drive/folders/${folder.id}`);
 console.log(`Spreadsheet:  https://docs.google.com/spreadsheets/d/${sheet.spreadsheetId}`);
-console.log('\nPut the same values into Vercel as Environment Variables.');
+console.log(`\nAdmin sign-in:  ${lines.ADMIN_USER}  /  ${lines.ADMIN_PASSWORD}`);
+console.log('Change it any time by editing ADMIN_PASSWORD in app/.env (and in Vercel).');
+console.log('\nPut every line of app/.env into Vercel as Environment Variables.');

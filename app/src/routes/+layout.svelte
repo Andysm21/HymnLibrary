@@ -23,3 +23,21 @@
 </header>
 
 <main>{@render children()}</main>
+
+<footer>
+	<a href="/privacy">سياسة الخصوصية</a>
+	<a href="/terms">شروط الاستخدام</a>
+</footer>
+
+<style>
+	footer {
+		display: flex;
+		gap: 18px;
+		justify-content: center;
+		padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
+		border-top: 1px solid var(--rule);
+		font-size: 0.85rem;
+		color: var(--ink-soft);
+	}
+	footer a:hover { color: var(--ink); }
+</style>
