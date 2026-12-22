@@ -50,7 +50,7 @@ const at = (v) => v?.created_at ?? new Date().toISOString();
 
 await appendRows(token, e.SHEET_ID, 'hymns', hymns.map((h) => [h.id, h.name, h.lyrics_by ?? '', h.composed_by ?? '', at(h)]));
 await appendRows(token, e.SHEET_ID, 'versions', versions.map((v) => [v.id, v.hymn_id, v.key ?? '', v.uploader ?? '', v.notes ?? '', done[v.thumb] ?? '', at(v)]));
-await appendRows(token, e.SHEET_ID, 'pages', pages.map((p) => [p.id, p.version_id, done[p.path] ?? '', p.kind ?? 'chords', p.position ?? 0]));
+await appendRows(token, e.SHEET_ID, 'pages', pages.map((p) => [p.id, p.version_id, done[p.path] ?? '', p.kind ?? 'chords', p.position ?? 0, 'image/jpeg']));
 await appendRows(token, e.SHEET_ID, 'tags', tags.map((t) => [t.id, t.name, t.approved ? 'TRUE' : 'FALSE', at(t)]));
 await appendRows(token, e.SHEET_ID, 'hymn_tags', hymnTags.map((l) => [l.hymn_id, l.tag_id, l.approved ? 'TRUE' : 'FALSE', l.added_by ?? '', at(l)]));
 

@@ -1,5 +1,5 @@
 import { configured } from '$lib/server/google';
-import { readLibrary, addHymn, addVersion, addPages, addTag, linkTags } from '$lib/server/store';
+import { readLibrary, addHymn, addVersion, addPages, addTag, linkTags, type Kind } from '$lib/server/store';
 import { isAdmin } from '$lib/server/auth';
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
@@ -21,10 +21,10 @@ export const actions: Actions = {
 		const admin = isAdmin(cookies);
 
 		const name = text('name');
-		const files = JSON.parse(text('files') || '[]') as { id: string; kind: 'chords' | 'melody' }[];
+		const files = JSON.parse(text('files') || '[]') as { id: string; kind: Kind; mime: string }[];
 		const tags = JSON.parse(text('tags') || '[]') as { id?: number; name: string }[];
-		if (!name) return fail(400, { message: 'اكتب اسم الترنيمة' });
-		if (!files.length) return fail(400, { message: 'أضف ورقة واحدة على الأقل' });
+		if (!name) return fail(400, { message: 'name' });
+		if (!files.length) return fail(400, { message: 'files' });
 
 		const lib = await readLibrary();
 		const approve = admin || !lib.requireApproval;
@@ -39,7 +39,7 @@ export const actions: Actions = {
 			notes: text('notes'),
 			thumb: text('thumb')
 		});
-		await addPages(lib, versionId, files.map((f) => ({ fileId: f.id, kind: f.kind })));
+		await addPages(lib, versionId, files.map((f) => ({ fileId: f.id, kind: f.kind, mime: f.mime })));
 
 		const ids: number[] = [];
 		for (const t of tags) ids.push(t.id ?? (await addTag(lib, t.name, approve)));

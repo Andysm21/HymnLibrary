@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { normalize, similarity } from '$lib/text';
+	import { t } from '$lib/ui.svelte';
 
 	type Tag = { id?: number; name: string; approved?: boolean };
 	let { all = [], chosen = $bindable([]) }: { all: Tag[]; chosen: Tag[] } = $props();
@@ -35,15 +36,15 @@
 	}}
 >
 	<div class="field" class:open>
-		{#each chosen as t, i (t.name)}
+		{#each chosen as tag, i (tag.name)}
 			<span class="chip on">
-				{t.name}{t.id ? '' : ' (جديد)'}
-				<button type="button" class="drop" aria-label="إزالة {t.name}" onclick={() => chosen.splice(i, 1)}>×</button>
+				{tag.name}{tag.id ? '' : ` (${t('tag.new')})`}
+				<button type="button" class="drop" aria-label={tag.name} onclick={() => chosen.splice(i, 1)}>×</button>
 			</span>
 		{/each}
 		<input
 			bind:value={typed}
-			placeholder={chosen.length ? 'أضف وسم' : 'اختر وسم أو ابحث'}
+			placeholder={chosen.length ? t('tag.more') : t('tag.choose')}
 			autocomplete="off"
 			onkeydown={(e) => {
 				if (e.key === 'Enter' && matches[0]) { e.preventDefault(); take(matches[0]); }
@@ -54,25 +55,25 @@
 
 	{#if open}
 		<div class="list">
-			{#each matches as t (t.name)}
-				<button type="button" class="line" onclick={() => take(t)}>
-					{t.name}{#if t.approved === false}<span class="muted"> · بانتظار الموافقة</span>{/if}
+			{#each matches as tag (tag.name)}
+				<button type="button" class="line" onclick={() => take(tag)}>
+					{tag.name}{#if tag.approved === false}<span class="muted"> · {t('hymn.waiting')}</span>{/if}
 				</button>
 			{/each}
 
 			{#if typed.trim() && !matches.length}
 				{#if close.length}
-					<p class="muted note">لا يوجد «{typed.trim()}». هل تقصد:</p>
-					{#each close as t (t.name)}
-						<button type="button" class="line" onclick={() => take(t)}>{t.name}</button>
+					<p class="muted note">{t('tag.didYouMean', { q: typed.trim() })}</p>
+					{#each close as tag (tag.name)}
+						<button type="button" class="line" onclick={() => take(tag)}>{tag.name}</button>
 					{/each}
 				{/if}
 				<div class="make">
-					<p>الوسم «<strong>{typed.trim()}</strong>» غير موجود.</p>
-					<button type="button" class="btn small" onclick={() => take({ name: typed.trim() })}>أضف وسم جديد</button>
+					<p>{t('tag.missing', { q: typed.trim() })}</p>
+					<button type="button" class="btn small" onclick={() => take({ name: typed.trim() })}>{t('tag.addNew')}</button>
 				</div>
 			{:else if !matches.length}
-				<p class="muted note">تم اختيار كل الوسوم.</p>
+				<p class="muted note">{t('tag.allPicked')}</p>
 			{/if}
 		</div>
 	{/if}
@@ -117,8 +118,8 @@
 		background: none;
 		cursor: pointer;
 	}
-	.line:hover { background: #f4f0e9; }
+	.line:hover { background: var(--paper-2); }
 	.note { padding: 8px 12px; margin: 0; }
-	.make { padding: 10px 12px; background: #fdf8ea; border-radius: 8px; display: grid; gap: 8px; justify-items: start; }
+	.make { padding: 10px 12px; background: var(--warn-bg); border-radius: 8px; display: grid; gap: 8px; justify-items: start; }
 	.make p { margin: 0; font-size: 0.92rem; }
 </style>

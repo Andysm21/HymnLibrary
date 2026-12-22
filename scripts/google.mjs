@@ -5,7 +5,7 @@ export const SCOPES = 'https://www.googleapis.com/auth/drive.file https://www.go
 export const TABS = {
 	hymns: ['id', 'name', 'lyrics_by', 'composed_by', 'created_at'],
 	versions: ['id', 'hymn_id', 'key', 'uploader', 'notes', 'thumb', 'created_at'],
-	pages: ['id', 'version_id', 'file_id', 'kind', 'position'],
+	pages: ['id', 'version_id', 'file_id', 'kind', 'position', 'mime'],
 	tags: ['id', 'name', 'approved', 'created_at'],
 	hymn_tags: ['hymn_id', 'tag_id', 'approved', 'added_by', 'created_at'],
 	settings: ['key', 'value']

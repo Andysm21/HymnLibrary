@@ -1,10 +1,17 @@
 import { configured } from '$lib/server/google';
 import {
-	readLibrary, addTag, linkTags, unlinkTag, setHymn, setVersionKey, deleteVersion, deleteHymn
+	readLibrary, addTag, linkTags, unlinkTag, setHymn, setVersionKey, deleteVersion, deleteHymn,
+	type Library, type Kind
 } from '$lib/server/store';
 import { isAdmin } from '$lib/server/auth';
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
+
+const files = (lib: Library, versionId: number, kind: Kind) =>
+	lib.pages
+		.filter((p) => p.versionId === versionId && p.kind === kind)
+		.sort((a, b) => a.position - b.position)
+		.map((p) => ({ id: p.fileId, mime: p.mime }));
 
 async function find(id: number) {
 	const lib = await readLibrary();
@@ -26,8 +33,9 @@ export const load: PageServerLoad = async ({ params }) => {
 				key: v.key,
 				uploader: v.uploader,
 				notes: v.notes,
-				chords: lib.pages.filter((p) => p.versionId === v.id && p.kind === 'chords').sort((a, b) => a.position - b.position).map((p) => p.fileId),
-				melody: lib.pages.filter((p) => p.versionId === v.id && p.kind === 'melody').sort((a, b) => a.position - b.position).map((p) => p.fileId)
+				chords: files(lib, v.id, 'chords'),
+				melody: files(lib, v.id, 'melody'),
+				slides: files(lib, v.id, 'slides')
 			})),
 		marks: lib.hymnTags
 			.filter((l) => l.hymnId === hymn.id)

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { t } from '$lib/ui.svelte';
 	import { KEYS } from '$lib/text';
 
 	let { data, form } = $props();
@@ -8,50 +9,50 @@
 
 {#if !data.signedIn}
 	<form class="panel signin" method="POST" action="?/login" use:enhance={reload}>
-		<h1>دخول المشرف</h1>
-		<p class="muted">الإدارة للمشرفين فقط. الرفع والبحث مفتوحان للجميع بدون دخول.</p>
-		<label for="u">اسم المستخدم</label>
+		<h1>{t('admin.signIn')}</h1>
+		<p class="muted">{t('admin.signInHint')}</p>
+		<label for="u">{t('admin.user')}</label>
 		<input id="u" name="user" type="text" autocomplete="username" />
-		<label for="p">كلمة السر</label>
+		<label for="p">{t('admin.password')}</label>
 		<input id="p" name="password" type="password" autocomplete="current-password" />
 		{#if form?.message}<p class="bad">{form.message}</p>{/if}
-		<button class="btn block" style="margin-top:18px">دخول</button>
+		<button class="btn block" style="margin-top:18px">{t('admin.enter')}</button>
 	</form>
 {:else if !data.ready}
-	<div class="panel"><h1>المكتبة لم تُربط بـ Google بعد</h1></div>
+	<div class="panel"><h1>{t('setup.title')}</h1></div>
 {:else}
 	<div class="head">
-		<h1>الإدارة</h1>
+		<h1>{t('admin.title')}</h1>
 		<span class="muted">
-			{data.counts.hymns} ترنيمة · {data.counts.versions} نسخة · {data.counts.pages} ورقة · {data.counts.tags} وسم
+			{t('admin.stats', { hymns: data.counts.hymns, versions: data.counts.versions, pages: data.counts.pages, tags: data.counts.tags })}
 		</span>
 		<span class="grow"></span>
-		<a class="btn quiet small" href="/admin/backup">نسخة احتياطية</a>
-		<form method="POST" action="?/logout" use:enhance><button class="btn quiet small">خروج</button></form>
+		<a class="btn quiet small" href="/admin/backup">{t('admin.backup')}</a>
+		<form method="POST" action="?/logout" use:enhance><button class="btn quiet small">{t('admin.signOut')}</button></form>
 	</div>
 
 	<div class="board">
 		<section class="panel">
-			<h2>مقامات ناقصة <span class="count">{data.noKey.length}</span></h2>
-			<p class="muted">ترانيم رُفعت بدون مقام. اختر المقام الصحيح.</p>
+			<h2>{t('admin.noScale')} <span class="count">{data.noKey.length}</span></h2>
+			<p class="muted">{t('admin.noScaleHint')}</p>
 			{#each data.noKey as v (v.id)}
 				<form class="line" method="POST" action="?/key" use:enhance={reload}>
 					<input type="hidden" name="versionId" value={v.id} />
 					<a class="grow" href="/hymn/{v.hymnId}">{v.hymn}</a>
 					{#if v.uploader}<span class="muted">{v.uploader}</span>{/if}
-					<select name="key" aria-label="المقام">
-						<option value="">اختر</option>
+					<select name="key" aria-label={t('hymn.scale')}>
+						<option value="">{t('admin.choose')}</option>
 						{#each KEYS as k}<option>{k}</option>{/each}
 					</select>
-					<button class="btn small">احفظ</button>
+					<button class="btn small">{t('form.save')}</button>
 				</form>
 			{:else}
-				<p class="muted">كل النسخ لها مقام.</p>
+				<p class="muted">{t('admin.allHaveScale')}</p>
 			{/each}
 		</section>
 
 		<section class="panel">
-			<h2>وسوم بانتظار الموافقة <span class="count">{data.pendingLinks.length + data.pendingTags.length}</span></h2>
+			<h2>{t('admin.pending')} <span class="count">{data.pendingLinks.length + data.pendingTags.length}</span></h2>
 			{#each data.pendingLinks as l (l.hymnId + '-' + l.tagId)}
 				<div class="line">
 					<span class="grow"><a href="/hymn/{l.hymnId}">{l.hymn}</a> ← <span class="chip waiting">{l.tag}</span></span>
@@ -59,67 +60,67 @@
 					<form method="POST" action="?/approveLink" use:enhance={reload}>
 						<input type="hidden" name="hymnId" value={l.hymnId} />
 						<input type="hidden" name="tagId" value={l.tagId} />
-						<button class="btn small">قبول</button>
+						<button class="btn small">{t('admin.accept')}</button>
 					</form>
 					<form method="POST" action="?/rejectLink" use:enhance={reload}>
 						<input type="hidden" name="hymnId" value={l.hymnId} />
 						<input type="hidden" name="tagId" value={l.tagId} />
-						<button class="btn danger small">رفض</button>
+						<button class="btn danger small">{t('admin.reject')}</button>
 					</form>
 				</div>
 			{/each}
-			{#each data.pendingTags as t (t.id)}
+			{#each data.pendingTags as tag (tag.id)}
 				<div class="line">
-					<span class="grow">وسم جديد: <span class="chip waiting">{t.name}</span></span>
+					<span class="grow">{t('admin.newTag')} <span class="chip waiting">{tag.name}</span></span>
 					<form method="POST" action="?/approveTag" use:enhance={reload}>
-						<input type="hidden" name="tagId" value={t.id} />
-						<button class="btn small">اعتماد</button>
+						<input type="hidden" name="tagId" value={tag.id} />
+						<button class="btn small">{t('admin.approve')}</button>
 					</form>
 					<form method="POST" action="?/mergeTag" use:enhance={reload}>
-						<input type="hidden" name="drop" value={t.id} />
-						<select name="keep" aria-label="ادمج في">
-							<option value="">ادمج في</option>
+						<input type="hidden" name="drop" value={tag.id} />
+						<select name="keep" aria-label={t('admin.mergeInto')}>
+							<option value="">{t('admin.mergeInto')}</option>
 							{#each data.tags as k}<option value={k.id}>{k.name}</option>{/each}
 						</select>
-						<button class="btn quiet small">ادمج</button>
+						<button class="btn quiet small">{t('admin.merge')}</button>
 					</form>
 					<form method="POST" action="?/dropTag" use:enhance={reload}>
-						<input type="hidden" name="tagId" value={t.id} />
-						<button class="btn danger small">حذف</button>
+						<input type="hidden" name="tagId" value={tag.id} />
+						<button class="btn danger small">{t('form.delete')}</button>
 					</form>
 				</div>
 			{/each}
 			{#if !data.pendingLinks.length && !data.pendingTags.length}
-				<p class="muted">لا يوجد شيء بانتظار الموافقة.</p>
+				<p class="muted">{t('admin.nothingPending')}</p>
 			{/if}
 
 			<form class="switch" method="POST" action="?/approvalMode" use:enhance={reload}>
 				<input type="hidden" name="on" value={!data.requireApproval} />
 				<div>
-					<strong>وضع الإطلاق</strong>
+					<strong>{t('admin.goLive')}</strong>
 					<p class="muted">
 						{data.requireApproval
-							? 'مفعّل: أي وسم يضيفه أحد ينتظر موافقتك، وقائمة الوسوم مقفولة.'
-							: 'غير مفعّل: الوسوم تُضاف فوراً. فعّله وقت إطلاق الموقع.'}
+							? t('admin.goLiveOn')
+							: t('admin.goLiveOff')}
 					</p>
 				</div>
-				<button class="btn quiet small">{data.requireApproval ? 'أوقفه' : 'فعّله'}</button>
+				<button class="btn quiet small">{data.requireApproval ? t('admin.turnOff') : t('admin.turnOn')}</button>
 			</form>
 		</section>
 
 		<section class="panel">
-			<h2>الوسوم</h2>
+			<h2>{t('admin.tags')}</h2>
 			<form class="line" method="POST" action="?/newTag" use:enhance={reload}>
-				<input class="grow" name="name" type="text" placeholder="وسم جديد" />
-				<button class="btn small">أضف</button>
+				<input class="grow" name="name" type="text" placeholder={t('admin.newTagName')} />
+				<button class="btn small">{t('form.add')}</button>
 			</form>
 			<div class="chips">
-				{#each data.tags as t (t.id)}
+				{#each data.tags as tag (tag.id)}
 					<span class="chip">
-						{t.name}
+						{tag.name}
 						<form method="POST" action="?/dropTag" use:enhance={reload}>
-							<input type="hidden" name="tagId" value={t.id} />
-							<button class="drop" aria-label="حذف {t.name}" onclick={(e) => !confirm(`حذف الوسم «${t.name}» من كل الترانيم؟`) && e.preventDefault()}>×</button>
+							<input type="hidden" name="tagId" value={tag.id} />
+							<button class="drop" aria-label={tag.name} onclick={(e) => !confirm(t('confirm.tag', { name: tag.name })) && e.preventDefault()}>×</button>
 						</form>
 					</span>
 				{/each}
@@ -127,24 +128,24 @@
 		</section>
 
 		<section class="panel">
-			<h2>أسماء متشابهة <span class="count">{data.twins.length}</span></h2>
-			<p class="muted">قد تكون نفس الترنيمة مرفوعة مرتين.</p>
-			{#each data.twins as t (t.keep + '-' + t.drop)}
+			<h2>{t('admin.twins')} <span class="count">{data.twins.length}</span></h2>
+			<p class="muted">{t('admin.twinsHint')}</p>
+			{#each data.twins as tag (tag.keep + '-' + tag.drop)}
 				<form class="line" method="POST" action="?/mergeHymn" use:enhance={reload}>
-					<input type="hidden" name="keep" value={t.keep} />
-					<input type="hidden" name="drop" value={t.drop} />
-					<span class="grow"><a href="/hymn/{t.keep}">{t.keepName}</a> · <a href="/hymn/{t.drop}">{t.dropName}</a></span>
-					<button class="btn small" onclick={(e) => !confirm(`دمج «${t.dropName}» داخل «${t.keepName}»؟`) && e.preventDefault()}>ادمج</button>
+					<input type="hidden" name="keep" value={tag.keep} />
+					<input type="hidden" name="drop" value={tag.drop} />
+					<span class="grow"><a href="/hymn/{tag.keep}">{tag.keepName}</a> · <a href="/hymn/{tag.drop}">{tag.dropName}</a></span>
+					<button class="btn small" onclick={(e) => !confirm(t('confirm.merge', { drop: tag.dropName, keep: tag.keepName })) && e.preventDefault()}>{t('admin.merge')}</button>
 				</form>
 			{:else}
-				<p class="muted">لا يوجد تشابه.</p>
+				<p class="muted">{t('admin.noTwins')}</p>
 			{/each}
 		</section>
 
 		<section class="panel wide">
-			<h2>آخر ما رُفع</h2>
+			<h2>{t('admin.recent')}</h2>
 			<table>
-				<thead><tr><th>الترنيمة</th><th>المقام</th><th>رفعها</th><th>التاريخ</th><th></th></tr></thead>
+				<thead><tr><th>{t('admin.hymn')}</th><th>{t('hymn.scale')}</th><th>{t('admin.addedBy')}</th><th>{t('admin.date')}</th><th></th></tr></thead>
 				<tbody>
 					{#each data.recent as v (v.id)}
 						<tr>
@@ -155,7 +156,7 @@
 							<td>
 								<form method="POST" action="?/dropVersion" use:enhance={reload}>
 									<input type="hidden" name="versionId" value={v.id} />
-									<button class="btn danger small" onclick={(e) => !confirm(`حذف نسخة «${v.hymn}»؟`) && e.preventDefault()}>حذف</button>
+									<button class="btn danger small" onclick={(e) => !confirm(t('confirm.version')) && e.preventDefault()}>{t('form.delete')}</button>
 								</form>
 							</td>
 						</tr>

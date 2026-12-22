@@ -8,7 +8,8 @@ export type Version = {
 	id: number; hymnId: number; key: string; uploader: string; notes: string;
 	thumb: string; created: string; line: number;
 };
-export type Page = { id: number; versionId: number; fileId: string; kind: 'chords' | 'melody'; position: number; line: number };
+export type Kind = 'chords' | 'melody' | 'slides';
+export type Page = { id: number; versionId: number; fileId: string; kind: Kind; position: number; mime: string; line: number };
 export type Tag = { id: number; name: string; approved: boolean; line: number };
 export type HymnTag = { hymnId: number; tagId: number; approved: boolean; addedBy: string; line: number };
 
@@ -37,8 +38,8 @@ export async function readLibrary(): Promise<Library> {
 		})),
 		pages: rows('pages', (r, line) => ({
 			id: num(r[0]), versionId: num(r[1]), fileId: str(r[2]),
-			kind: (str(r[3]) === 'melody' ? 'melody' : 'chords') as 'chords' | 'melody',
-			position: num(r[4]), line
+			kind: (['melody', 'slides'].includes(str(r[3])) ? str(r[3]) : 'chords') as Kind,
+			position: num(r[4]), mime: str(r[5]) || 'image/jpeg', line
 		})),
 		tags: rows('tags', (r, line) => ({ id: num(r[0]), name: str(r[1]), approved: bool(r[2]), line })),
 		hymnTags: d['hymn_tags']
@@ -68,11 +69,11 @@ export async function addVersion(
 	return id;
 }
 
-export async function addPages(lib: Library, versionId: number, files: { fileId: string; kind: string }[]) {
+export async function addPages(lib: Library, versionId: number, files: { fileId: string; kind: string; mime: string }[]) {
 	let id = nextId(lib.pages);
 	await sheetAppend(
 		'pages',
-		files.map((f, i) => [id++, versionId, f.fileId, f.kind, i])
+		files.map((f, i) => [id++, versionId, f.fileId, f.kind, i, f.mime])
 	);
 }
 
