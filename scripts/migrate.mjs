@@ -32,14 +32,18 @@ if (existing.values?.length && !process.argv.includes('--force'))
 const paths = [...pages.map((p) => p.path), ...versions.map((v) => v.thumb).filter(Boolean)];
 console.log(`Uploading ${paths.length} files to Drive...`);
 
+const missing = [];
 for (const [i, path] of paths.entries()) {
 	if (done[path]) continue;
+	if (!existsSync(`backup/files/${path}`)) { missing.push(path); continue; }
 	await refresh();
 	const bytes = readFileSync(`backup/files/${path}`);
 	done[path] = await upload(token, e.DRIVE_FOLDER_ID, path.replace('/', '-'), 'image/jpeg', bytes);
 	save();
 	if ((i + 1) % 10 === 0 || i + 1 === paths.length) console.log(`  ${i + 1}/${paths.length}`);
 }
+
+if (missing.length) console.log(`\n${missing.length} file(s) were not in the backup and were skipped:\n  ${missing.join('\n  ')}\n`);
 
 console.log('Writing the rows...');
 const at = (v) => v?.created_at ?? new Date().toISOString();
